@@ -227,6 +227,8 @@ def _stream(task, context="", code_context="", pivot="", resume=None, output_dir
         method="POST",
     )
 
+    result = {"session_id": None, "output_dir": None, "output_files": []}
+
     try:
         with urllib.request.urlopen(req) as resp:
             for raw in resp:
@@ -238,9 +240,32 @@ def _stream(task, context="", code_context="", pivot="", resume=None, output_dir
                 except json.JSONDecodeError:
                     continue
                 _render(event)
+                t = event.get("event")
+                if t == "session_start":
+                    result["session_id"] = event.get("session_id")
+                elif t == "files_written":
+                    result["output_dir"] = event.get("output_dir")
+                    result["output_files"].extend(event.get("files", []))
     except urllib.error.URLError as e:
         print(f"\n  Connection error: {e}\n")
         sys.exit(1)
+
+    return result
+
+
+def _apply_files(output_dir, files, target_dir):
+    """Copy written files from output_dir into target_dir, preserving relative paths."""
+    import shutil
+    applied = []
+    for rel_path in files:
+        src = os.path.join(output_dir, rel_path)
+        dst = os.path.join(target_dir, rel_path)
+        dir_path = os.path.dirname(dst)
+        if dir_path:
+            os.makedirs(dir_path, exist_ok=True)
+        shutil.copy2(src, dst)
+        applied.append(rel_path)
+    return applied
 
 
 def _render(ev):
@@ -456,10 +481,33 @@ def main():
         print(f"  Output directory: {output_dir}\n")
 
     try:
-        _stream(task, manual_context, code_context, pivot, resume, output_dir)
+        result = _stream(task, manual_context, code_context, pivot, resume, output_dir)
     except KeyboardInterrupt:
         print("\n\n  Symposium interrupted.\n")
         sys.exit(0)
+
+    # ── offer to apply generated files to the source project ──
+    target_dir = os.path.expanduser(os.path.abspath(args.dir)) if args.dir else None
+    if target_dir and result and result["output_files"]:
+        out_dir = result["output_dir"]
+        files   = result["output_files"]
+        print(f"  Apply {len(files)} generated file(s) to {target_dir}/? [y/N]")
+        for f in files:
+            print(f"    {f}")
+        try:
+            answer = input("\n  > ").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            answer = ""
+        print()
+        if answer == "y":
+            try:
+                applied = _apply_files(out_dir, files, target_dir)
+                print(f"  Applied {len(applied)} file(s):")
+                for f in applied:
+                    print(f"    ✓  {target_dir}/{f}")
+                print()
+            except Exception as e:
+                print(f"  Apply failed: {e}\n")
 
 
 if __name__ == "__main__":
