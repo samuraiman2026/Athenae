@@ -1,49 +1,64 @@
 import os
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
-from typing import List, Optional
+from typing import List, Optional, Dict, Any
 from graph import app_graph
-from state import Stage
+from state import Stage, AthenaeState
+from codex_handler import CodexHandler
 from langchain_core.messages import HumanMessage
 from dotenv import load_dotenv
 
 load_dotenv()
 
-app = FastAPI(title="Athenae SDLC Orchestrator")
+app = FastAPI(title="Athenae: State-Gated Vibe Framework")
+codex = CodexHandler()
 
-class BuildRequest(BaseModel):
+class SymposiumRequest(BaseModel):
     task: str
     context: Optional[str] = ""
+    pivot_msg: Optional[str] = None
 
-class BuildResponse(BaseModel):
-    status: str
-    final_stage: str
-    history_summary: List[str]
+class RollbackRequest(BaseModel):
+    target_hash: str
 
-@app.post("/build", response_model=BuildResponse)
-async def start_build(request: BuildRequest):
-    if not os.getenv("GOOGLE_API_KEY"):
-        raise HTTPException(status_code=500, detail="GOOGLE_API_KEY not set")
-
+@app.post("/symposium/build")
+async def build_task(request: SymposiumRequest):
+    """Triggers the Athenae Symposium for a new SDLC campaign."""
     initial_state = {
         "messages": [HumanMessage(content=f"Task: {request.task}\nContext: {request.context}")],
         "current_stage": Stage.RESEARCH,
-        "qa_approved": False
+        "pivot_requested": True if request.pivot_msg else False
     }
+    
+    if request.pivot_msg:
+        initial_state["messages"].append(HumanMessage(content=f"AGORA PIVOT: {request.pivot_msg}"))
 
     try:
-        # Execute the Athenae LangGraph workflow
         final_state = app_graph.invoke(initial_state)
-        
-        summary = [msg.content[:100] + "..." for msg in final_state["messages"]]
-        
-        return BuildResponse(
-            status="Complete",
-            final_stage=final_state["current_stage"],
-            history_summary=summary
-        )
+        return {
+            "status": "Success",
+            "final_stage": final_state["current_stage"],
+            "hashed_history": final_state["hashed_logs"]
+        }
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/symposium/rollback")
+async def rollback_state(request: RollbackRequest):
+    """Time-Travel Recovery: Restores the state to a specific hash."""
+    previous_state = codex.rollback(request.target_hash)
+    if not previous_state:
+        raise HTTPException(status_code=404, detail="Hash not found in codex.")
+        
+    return {
+        "status": "Recovered",
+        "restored_state": previous_state
+    }
+
+@app.get("/symposium/codex")
+async def get_codex():
+    """Retrieves all cumulative project memory logs."""
+    return codex.get_logs()
 
 if __name__ == "__main__":
     import uvicorn

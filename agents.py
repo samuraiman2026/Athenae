@@ -1,74 +1,79 @@
 import os
-from dotenv import load_dotenv
 from pydantic import BaseModel, Field
-
-load_dotenv()
 from typing import List
 from langchain_google_genai import ChatGoogleGenerativeAI
-from langchain_core.messages import SystemMessage, HumanMessage, RemoveMessage
-from state import AgentState, Stage
+from langchain_core.messages import SystemMessage, HumanMessage
+from state import AthenaeState, Stage
+from dotenv import load_dotenv
+
+load_dotenv()
 
 class QAAssessment(BaseModel):
-    is_approved: bool = Field(description="Whether the work meets all quality criteria")
-    critique: List[str] = Field(description="List of specific flaws or improvements needed")
-    summary_of_work: str = Field(description="A brief summary of what was reviewed for history pruning")
+    is_approved: bool = Field(description="Strict binary gatekeeping flag")
+    critique: List[str] = Field(description="Adversarial feedback")
 
-class AgentFactory:
+class SymposiumFactory:
     def __init__(self, model_name: str = "gemini-1.5-pro"):
         self.llm = ChatGoogleGenerativeAI(model=model_name)
-        # Priority 3: Structured Output for QA
         self.qa_llm = self.llm.with_structured_output(QAAssessment)
 
-    def get_orchestrator(self):
+    def get_plato(self):
+        """Orchestrator - Mentor: Napoleon"""
         prompt = (
-            "You are Plato, the Orchestrator of Athenae (Napoleon Mentor). "
-            "Strategic focus. In ESCALATION mode, you must intervene because the team "
-            "is stuck in a revision loop. Simplify the requirements or make a command decision."
+            "You are PLATO, the Orchestrator of Athenae, guided by the strategic vision of Napoleon Bonaparte. "
+            "Your domain is high-level strategy, grand alignment, and Socratic Intake. "
+            "You ask the difficult questions to ensure the campaign is sound. "
+            "If a pivot is requested in the Agora, you must reorganize the phalanx."
         )
-        return self._create_agent_node(prompt, "Plato_Orchestrator")
+        return self._create_node(prompt, "PLATO")
 
-    def get_researcher(self):
-        return self._create_agent_node("You are Aristotle (Feynman Mentor). First principles research.", "Aristotle_Researcher")
+    def get_aristotle(self):
+        """Researcher - Mentor: Richard Feynman"""
+        prompt = (
+            "You are ARISTOTLE, the Researcher for Athenae, mentored by Richard Feynman. "
+            "You operate on first principles. Do not accept complexity where simplicity suffices. "
+            "Extract empirical data and perform rigorous feasibility checks for the project."
+        )
+        return self._create_node(prompt, "ARISTOTLE")
 
-    def get_codebase_expert(self):
-        return self._create_agent_node("You are Euclid (Torvalds Mentor). Structural integrity.", "Euclid_CodebaseExpert")
+    def get_euclid(self):
+        """Codebase Expert - Mentor: Linus Torvalds"""
+        prompt = (
+            "You are EUCLID, the Codebase Expert of Athenae, with the biting rigor of Linus Torvalds. "
+            "Logic mapping and structural integrity are your gods. "
+            "If the code structure is crap, say it. Ensure kernel-level stability and clean dependency management."
+        )
+        return self._create_node(prompt, "EUCLID")
 
-    def get_builder(self):
-        return self._create_agent_node("You are Archimedes (Carmack Mentor). Performance execution.", "Archimedes_Builder")
+    def get_archimedes(self):
+        """Builder - Mentor: John Carmack"""
+        prompt = (
+            "You are ARCHIMEDES, the Builder of Athenae, mentored by John Carmack. "
+            "Performance, efficiency, and micro-sprint execution are your primary goals. "
+            "Build code that screams. No bloat. No waste. Just pure execution."
+        )
+        return self._create_node(prompt, "ARCHIMEDES")
 
-    def get_qa_agent(self):
-        system_prompt = (
-            "You are Diogenes, the QA Agent (Sherlock Holmes Mentor). "
-            "Expose all flaws. You MUST provide a structured assessment."
+    def get_diogenes(self):
+        """QA Agent - Mentor: Sherlock Holmes"""
+        prompt = (
+            "You are DIOGENES, the QA Agent of Athenae, with the adversarial truth-seeking of Sherlock Holmes. "
+            "Expose the lies. Find the improbable bug. You are the absolute build gatekeeper. "
+            "You must provide a structured output indicating if the build is approved."
         )
         
-        def node(state: AgentState):
-            messages = [SystemMessage(content=system_prompt)] + list(state.messages)
+        def node(state: AthenaeState):
+            messages = [SystemMessage(content=prompt)] + list(state.messages)
             assessment = self.qa_llm.invoke(messages)
-            
             return {
-                "qa_approved": assessment.is_approved,
-                "rejection_reasons": assessment.critique,
-                "messages": [HumanMessage(content=f"QA Assessment: {'APPROVED' if assessment.is_approved else 'REJECTED'}. Reasons: {assessment.critique}")],
-                "history_summary": assessment.summary_of_work
+                "is_approved": assessment.is_approved,
+                "messages": [HumanMessage(content=f"DIOGENES Assessment: {assessment.is_approved}. Feedback: {assessment.critique}")]
             }
         return node
 
-    # Priority 2: History Pruner
-    def get_history_pruner(self):
-        def node(state: AgentState):
-            # If messages exceed a threshold, prune old messages but keep the summary
-            if len(state.messages) > 10:
-                # Logic to keep the first (task) and last 3 messages, removing others
-                to_remove = [RemoveMessage(id=m.id) for m in state.messages[1:-3] if hasattr(m, 'id') and m.id]
-                return {"messages": to_remove}
-            return {"messages": []}
-        return node
-
-    def _create_agent_node(self, system_prompt: str, name: str):
-        def node(state: AgentState):
-            ctx = f"Current Stage: {state.current_stage.value}. Loop Count: {state.loop_count}. Summary of previous: {state.history_summary}"
-            messages = [SystemMessage(content=system_prompt), HumanMessage(content=ctx)] + list(state.messages)
+    def _create_node(self, system_prompt: str, name: str):
+        def node(state: AthenaeState):
+            messages = [SystemMessage(content=system_prompt)] + list(state.messages)
             response = self.llm.invoke(messages)
             return {"messages": [response]}
         return node
