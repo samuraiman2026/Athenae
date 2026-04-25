@@ -274,7 +274,12 @@ def _render(ev):
         print(f"  Full log: http://127.0.0.1:{PORT}/symposium/codex/{sid}\n")
 
     elif t == "error":
-        print(f"\n  Error: {ev.get('detail')}\n")
+        error_type = ev.get("error_type", "")
+        detail     = ev.get("detail", "unknown error")
+        sid        = ev.get("session_id", "")
+        prefix     = f"[{error_type}] " if error_type else ""
+        suffix     = f"  (session: {sid})" if sid else ""
+        print(f"\n  Error: {prefix}{detail}{suffix}\n")
 
 
 # ─── header ───────────────────────────────────────────────────────────────────
@@ -325,6 +330,7 @@ def _parse_args():
     p.add_argument("--file", "-f", metavar="PATH", default=None, help="Existing code file")
     p.add_argument("--context", "-c", metavar="TEXT", default="", help="Extra instructions")
     p.add_argument("--pivot",   "-p", metavar="MSG",  default="", help="Pivot message")
+    p.add_argument("--debug",        action="store_true",          help="Enable verbose debug logging")
     return p.parse_args()
 
 
@@ -335,6 +341,15 @@ def main():
     _header()
 
     args = _parse_args()
+
+    if args.debug:
+        import logging
+        logging.basicConfig(
+            level=logging.DEBUG,
+            format="%(asctime)s %(name)-20s %(levelname)-8s %(message)s",
+            datefmt="%H:%M:%S",
+        )
+        print("  [debug mode enabled]\n")
 
     # ── gather task ──
     task = args.task
@@ -390,11 +405,16 @@ def main():
     thread.start()
 
     if not _wait_for_server():
-        print("  The server didn't start in time.")
-        print("  Try running manually: uvicorn main:app\n")
+        print(f"  The server didn't start in time (port {PORT}).")
+        print(f"  Is something already running on :{PORT}? Try: lsof -i :{PORT}")
+        print(f"  Or start manually: uvicorn main:app --port {PORT}\n")
         sys.exit(1)
 
-    _stream(task, manual_context, code_context, pivot)
+    try:
+        _stream(task, manual_context, code_context, pivot)
+    except KeyboardInterrupt:
+        print("\n\n  Symposium interrupted.\n")
+        sys.exit(0)
 
 
 if __name__ == "__main__":

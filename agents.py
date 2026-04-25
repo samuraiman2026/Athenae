@@ -1,21 +1,25 @@
 import os
 import time
+import logging
 from typing import List, Optional, Sequence
 from pydantic import BaseModel, Field
 from langchain_google_genai import ChatGoogleGenerativeAI
-from langchain_core.messages import SystemMessage, HumanMessage, BaseMessage
-from state import AthenaeState, Stage
+from langchain_core.messages import SystemMessage, HumanMessage, AIMessage, BaseMessage
+from state import AthenaeState, Stage, MAX_QA_ATTEMPTS
 from dotenv import load_dotenv
 
 load_dotenv()
+
+logger = logging.getLogger(__name__)
 
 # ─── retry ────────────────────────────────────────────────────────────────────
 
 _RETRYABLE = {"429", "rate limit", "quota", "resource exhausted",
               "service unavailable", "timeout", "503", "500"}
 
-def _invoke_with_retry(llm, messages: list, max_attempts: int = 3):
+def _invoke_with_retry(llm, messages: list, max_attempts: int = 3, label: str = ""):
     """Calls llm.invoke with exponential backoff on transient errors (rate limits, timeouts)."""
+    tag = f" [{label}]" if label else ""
     delays = [2, 4, 8]
     for attempt in range(max_attempts):
         try:
@@ -23,8 +27,30 @@ def _invoke_with_retry(llm, messages: list, max_attempts: int = 3):
         except Exception as e:
             retryable = any(k in str(e).lower() for k in _RETRYABLE)
             if attempt == max_attempts - 1 or not retryable:
+                logger.error("LLM call%s failed (attempt %d/%d): %s", tag, attempt + 1, max_attempts, e)
                 raise
+            logger.warning(
+                "LLM call%s failed (attempt %d/%d, retrying in %ds): %s",
+                tag, attempt + 1, max_attempts, delays[attempt], e,
+            )
             time.sleep(delays[attempt])
+
+
+# ─── message content helpers ──────────────────────────────────────────────────
+
+def _get_message_text(msg: BaseMessage) -> str:
+    """Extract plain text from a message, handling Gemini's list-of-blocks format.
+
+    Gemini can return content as [{'type': 'text', 'text': '...', 'extras': {'signature': ...}}]
+    instead of a plain string. Calling str() on that list embeds the full base64 signature
+    into every downstream prompt, causing token explosion and silent context-limit failures.
+    """
+    content = msg.content
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "\n".join(p.get("text", "") for p in content if isinstance(p, dict) and p.get("text"))
+    return str(content)
 
 
 # ─── code context helpers ─────────────────────────────────────────────────────
@@ -121,18 +147,28 @@ class SymposiumFactory:
         def node(state: AthenaeState):
             task = state.messages[0].content if state.messages else ""
             context_summary = state.code_context[:1000] if state.code_context else "No existing code."
-            
+            logger.debug("Complexity stage: evaluating task (%d chars)", len(task))
+
             messages = [
                 SystemMessage(content=prompt),
                 HumanMessage(content=f"TASK: {task}\n\nCONTEXT: {context_summary}")
             ]
-            
-            assessment = _invoke_with_retry(self.complexity_llm, messages)
-            
+
+            try:
+                assessment = _invoke_with_retry(self.complexity_llm, messages, label="Complexity")
+                is_complex = assessment.is_complex
+                reasoning  = assessment.reasoning
+            except Exception as e:
+                # Structured output parse failure — default to complex so we don't under-resource
+                logger.warning("Complexity assessment failed, defaulting to COMPLEX: %s", e)
+                is_complex = True
+                reasoning  = f"Assessment unavailable ({type(e).__name__}); defaulting to complex."
+
+            logger.info("Complexity result: %s", "COMPLEX" if is_complex else "SIMPLE")
             return {
                 "current_stage": Stage.COMPLEXITY,
-                "messages":      [AIMessage(content=f"Complexity Assessment: {'COMPLEX' if assessment.is_complex else 'SIMPLE'}\nReasoning: {assessment.reasoning}")],
-                "stage_results": {**state.stage_results, "complexity_score": assessment.is_complex}
+                "messages":      [AIMessage(content=f"Complexity Assessment: {'COMPLEX' if is_complex else 'SIMPLE'}\nReasoning: {reasoning}")],
+                "stage_results": {**state.stage_results, "complexity_score": is_complex}
             }
         return node
 
@@ -202,30 +238,37 @@ class SymposiumFactory:
         )
 
         def node(state: AthenaeState):
+            logger.debug("QA stage: attempt %d/%d", state.qa_attempts + 1, MAX_QA_ATTEMPTS)
             handoff  = _build_handoff(state)
             trimmed  = _trim_context(state.messages)
             messages = [SystemMessage(content=prompt)]
             if handoff:
                 messages.append(handoff)
-            
-            # Flatten history into a single HumanMessage to avoid role-alternation bugs
+
             history_parts = []
             for m in trimmed:
                 role = "USER" if isinstance(m, HumanMessage) else "PREVIOUS AGENT"
-                history_parts.append(f"--- {role} ---\n{m.content}")
-            
+                history_parts.append(f"--- {role} ---\n{_get_message_text(m)}")
+
             messages.append(HumanMessage(content="\n\n".join(history_parts)))
 
-            # QA always uses the structured LLM (based on Pro)
-            assessment = _invoke_with_retry(self.qa_llm, messages)
+            try:
+                assessment = _invoke_with_retry(self.qa_llm, messages, label="QA")
+                is_approved = assessment.is_approved
+                critique_text = "\n".join(f"• {c}" for c in assessment.critique)
+            except Exception as e:
+                # Structured output parse failure — default to blocked (conservative)
+                logger.error("QA structured output failed, defaulting to BLOCKED: %s", e)
+                is_approved = False
+                critique_text = f"• QA assessment failed ({type(e).__name__}: {e})"
 
-            critique_text = "\n".join(f"• {c}" for c in assessment.critique)
-            verdict = "APPROVED" if assessment.is_approved else "BLOCKED"
+            verdict = "APPROVED" if is_approved else "BLOCKED"
             summary = f"DIOGENES VERDICT: {verdict}\n\n{critique_text}"
+            logger.info("QA verdict: %s (attempt %d)", verdict, state.qa_attempts + 1)
 
             return {
                 "current_stage": Stage.QA,
-                "is_approved":   assessment.is_approved,
+                "is_approved":   is_approved,
                 "qa_attempts":   state.qa_attempts + 1,
                 "messages":      [HumanMessage(content=summary)],
             }
@@ -247,12 +290,12 @@ class SymposiumFactory:
             history_parts = []
             for m in trimmed:
                 role = "USER" if isinstance(m, HumanMessage) else "PREVIOUS AGENT"
-                history_parts.append(f"--- {role} ---\n{m.content}")
+                history_parts.append(f"--- {role} ---\n{_get_message_text(m)}")
             
             messages.append(HumanMessage(content="\n\n".join(history_parts)))
             
             llm      = self._get_model(state, Stage.AGORA)
-            response = _invoke_with_retry(llm, messages)
+            response = _invoke_with_retry(llm, messages, label="Agora")
             return {
                 "current_stage":  Stage.AGORA,
                 "pivot_requested": False,
@@ -264,6 +307,7 @@ class SymposiumFactory:
 
     def _create_node(self, system_prompt: str, stage: Stage, code_mode: str = "none"):
         def node(state: AthenaeState):
+            logger.debug("Stage %s: building messages (code_mode=%s)", stage.value, code_mode)
             handoff  = _build_handoff(state)
             trimmed  = _trim_context(state.messages)
             messages = [SystemMessage(content=system_prompt)]
@@ -272,17 +316,17 @@ class SymposiumFactory:
             if state.code_context and code_mode != "none":
                 section = state.code_context if code_mode == "full" else _extract_file_tree(state.code_context)
                 messages.append(SystemMessage(content=f"=== Code Context ===\n{section}"))
-            
-            # Flatten history into a single HumanMessage to avoid role-alternation bugs
+
             history_parts = []
             for m in trimmed:
                 role = "USER" if isinstance(m, HumanMessage) else "PREVIOUS AGENT"
-                history_parts.append(f"--- {role} ---\n{m.content}")
-            
+                history_parts.append(f"--- {role} ---\n{_get_message_text(m)}")
+
             messages.append(HumanMessage(content="\n\n".join(history_parts)))
-            
+
             llm = self._get_model(state, stage)
-            response = _invoke_with_retry(llm, messages)
+            response = _invoke_with_retry(llm, messages, label=stage.value)
+            logger.debug("Stage %s: completed", stage.value)
             return {
                 "current_stage": stage,
                 "messages":      [response],

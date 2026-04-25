@@ -209,13 +209,35 @@ logs/            — created at runtime, one folder per session
 
 ---
 
+## Debugging
+
+Add `--debug` to any run to enable verbose logging across all modules:
+
+```bash
+python athenae.py "build an auth system" --debug
+```
+
+This shows LLM call attempts and retry delays, stage transitions, codex commit hashes, and QA verdict details — useful when a run silently stops or you want to trace exactly which stage failed and why.
+
+---
+
+## Error handling
+
+- **Rate limits / timeouts** — all LLM calls retry automatically up to 3 times (2s → 4s → 8s backoff). Retries are logged with the attempt number.
+- **QA parse failures** — if the structured QA verdict can't be parsed, the stage defaults to BLOCKED rather than crashing.
+- **Complexity parse failures** — defaults to COMPLEX so the task is never under-resourced.
+- **Disk errors** — codex write failures are logged and recorded as `"commit-failed"` without killing the pipeline.
+- **Ctrl-C** — exits cleanly with a one-line message instead of a stack trace.
+
+---
+
 ## Running tests
 
 ```bash
 pytest tests/ -v
 ```
 
-39 tests covering: pipeline routing, retry logic, structured handoffs, context trimming, and the full codex session lifecycle. No API key required — all LLM calls are mocked.
+45 tests covering: pipeline routing, retry logic, structured handoffs, context trimming, and the full codex session lifecycle. No API key required — all LLM calls are mocked.
 
 ---
 
@@ -226,30 +248,3 @@ pytest tests/ -v
 - **Later** — Web GUI "War Room" with real-time agent feed, codex timeline, and one-click rollback
 
 Full product plan: [VISION.md](./VISION.md)
-----
-
-
-  Run the full project through the Symposium:                                             
-  cd /Users/pranjalmahna/Documents/Athenea
-                                                                                          
-  python athenae.py "add feature X" --dir "/Users/pranjalmahna/Documents/Digital Job OS"
-                                                                                          
-  Work on a specific file:
-  python athenae.py "refactor the popup" --file "/Users/pranjalmahna/Documents/Digital Job
-   OS/jobos-extension-v2/popup.js"                                                        
-                                                                                          
-  With extra instructions:                                  
-  python athenae.py "add job application tracking" \                                      
-    --dir "/Users/pranjalmahna/Documents/Digital Job OS" \
-    --context "keep the Chrome extension manifest v3, no external dependencies"           
-                                                                               
-  When you run it, you'll see Athenae print every file it loaded before starting:         
-    Loading: Digital Job OS/  (15 files, 110 KB)                                          
-      ├── background.js  (351 lines)                                                      
-      ├── content.js  (251 lines)                                                         
-      ├── popup.html  (300 lines)                                                         
-      ├── manifest.json  (38 lines)
-      ...                                                                                 
-                                                            
-  Then Euclid will scope the existing architecture, Archimedes will modify (not rewrite), 
-  and Diogenes will QA against the existing code structure.                               

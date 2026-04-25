@@ -1,9 +1,11 @@
 import os
-from langchain_core.messages import AIMessage
+import logging
 from langgraph.graph import StateGraph, END
 from state import AthenaeState, Stage, MAX_QA_ATTEMPTS
 from agents import SymposiumFactory
 from codex_handler import CodexHandler
+
+logger = logging.getLogger(__name__)
 
 # Read models from env or use defaults
 FLASH_MODEL = os.getenv("ATHENAE_FLASH_MODEL", "gemini-flash-latest")
@@ -21,8 +23,20 @@ def _extract_last_output(state: AthenaeState) -> str:
     if isinstance(content, str):
         return content
     if isinstance(content, list):
-        return " ".join(p.get("text", "") for p in content if isinstance(p, dict))
+        return "\n".join(p.get("text", "") for p in content if isinstance(p, dict) and p.get("text"))
     return str(content)
+
+
+_STAGE_AGENTS = {
+    "Complexity": "PLATO",
+    "Research":   "ARISTOTLE",
+    "Scope":      "EUCLID",
+    "Plan":       "PLATO",
+    "Build":      "ARCHIMEDES",
+    "QA":         "DIOGENES",
+    "Retro":      "PLATO",
+    "Agora":      "PLATO",
+}
 
 
 def codex_commit_node(state: AthenaeState):
@@ -30,13 +44,18 @@ def codex_commit_node(state: AthenaeState):
     last_output = _extract_last_output(state)
 
     codex = CodexHandler(session_id=state.session_id)
-    entry_hash = codex.commit(state.current_stage.value, {
-        "current_stage":  state.current_stage,
-        "agent":          _STAGE_AGENTS.get(state.current_stage.value, ""),
-        "output":         last_output,
-        "is_approved":    state.is_approved,
-        "qa_attempts":    state.qa_attempts,
-    })
+    try:
+        entry_hash = codex.commit(state.current_stage.value, {
+            "current_stage":  state.current_stage,
+            "agent":          _STAGE_AGENTS.get(state.current_stage.value, ""),
+            "output":         last_output,
+            "is_approved":    state.is_approved,
+            "qa_attempts":    state.qa_attempts,
+        })
+        logger.debug("Codex commit: stage=%s hash=%s...", state.current_stage.value, entry_hash[:8])
+    except Exception as e:
+        logger.error("Codex commit failed for stage %s: %s", state.current_stage.value, e)
+        entry_hash = "commit-failed"
 
     return {
         "hashed_logs":   state.hashed_logs + [entry_hash],
@@ -44,26 +63,20 @@ def codex_commit_node(state: AthenaeState):
     }
 
 
-_STAGE_AGENTS = {
-    "Complexity": "PLATO",
-    "Research": "ARISTOTLE",
-    "Scope":    "EUCLID",
-    "Plan":     "PLATO",
-    "Build":    "ARCHIMEDES",
-    "QA":     "DIOGENES",
-    "Retro":    "PLATO",
-    "Agora":    "PLATO",
-}
-
-
 def transition_gate(state: AthenaeState) -> str:
     """Routes to the next agent node after each Codex commit."""
     if state.pivot_requested:
+        logger.info("Pivot requested — redirecting to Agora")
         return "Agora"
 
     if state.current_stage == Stage.QA:
-        if state.is_approved or state.qa_attempts >= MAX_QA_ATTEMPTS:
+        if state.is_approved:
+            logger.info("QA approved — advancing to Retro")
             return "Retro"
+        if state.qa_attempts >= MAX_QA_ATTEMPTS:
+            logger.warning("QA max attempts (%d) reached — forcing Retro", MAX_QA_ATTEMPTS)
+            return "Retro"
+        logger.info("QA blocked (attempt %d/%d) — retrying Build", state.qa_attempts, MAX_QA_ATTEMPTS)
         return "Build"
 
     route = {
@@ -75,7 +88,9 @@ def transition_gate(state: AthenaeState) -> str:
         Stage.RETRO:    END,
         Stage.AGORA:    "Build",
     }
-    return route.get(state.current_stage, END)
+    destination = route.get(state.current_stage, END)
+    logger.debug("Transition: %s → %s", state.current_stage.value, destination)
+    return destination
 
 
 # ─── build the graph ──────────────────────────────────────────────────────────

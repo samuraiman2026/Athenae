@@ -1,4 +1,5 @@
 import json
+import logging
 from uuid import uuid4
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import StreamingResponse
@@ -11,6 +12,13 @@ from langchain_core.messages import HumanMessage, BaseMessage
 from dotenv import load_dotenv
 
 load_dotenv()
+
+logging.basicConfig(
+    level=logging.WARNING,
+    format="%(asctime)s %(name)-20s %(levelname)-8s %(message)s",
+    datefmt="%H:%M:%S",
+)
+logger = logging.getLogger(__name__)
 
 app = FastAPI(title="Athenae: The Vibe Coder's War Room")
 
@@ -28,8 +36,15 @@ class RollbackRequest(BaseModel):
 
 
 def _serialize_message(msg: BaseMessage) -> dict:
-    content = msg.content if isinstance(msg.content, str) else str(msg.content)
-    return {"type": msg.__class__.__name__, "content": content}
+    content = msg.content
+    if isinstance(content, str):
+        text = content
+    elif isinstance(content, list):
+        # Gemini returns list-of-blocks; extract text only, discard extras/signature fields
+        text = "\n".join(p.get("text", "") for p in content if isinstance(p, dict) and p.get("text"))
+    else:
+        text = str(content)
+    return {"type": msg.__class__.__name__, "content": text}
 
 
 # ─── endpoints ────────────────────────────────────────────────────────────────
@@ -96,10 +111,14 @@ async def stream_build(request: SymposiumRequest):
             yield f"data: {json.dumps({'event': 'complete', 'session_id': session_id})}\n\n"
 
         except Exception as e:
-            yield f"data: {json.dumps({'event': 'error', 'detail': str(e)})}\n\n"
+            logger.exception("Pipeline error in session %s", session_id)
+            yield f"data: {json.dumps({'event': 'error', 'session_id': session_id, 'error_type': type(e).__name__, 'detail': str(e)})}\n\n"
 
         finally:
-            codex.complete_session()
+            try:
+                codex.complete_session()
+            except Exception as e:
+                logger.error("Failed to finalize session %s: %s", session_id, e)
 
     return StreamingResponse(
         event_stream(),

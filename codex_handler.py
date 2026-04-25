@@ -1,10 +1,14 @@
 import json
+import logging
 import os
 import hashlib
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 LOG_DIR = "logs"
+
+logger = logging.getLogger(__name__)
+
 
 class CodexHandler:
     def __init__(self, session_id: str = "global", log_dir: str = LOG_DIR):
@@ -20,15 +24,33 @@ class CodexHandler:
         timestamp = datetime.now().isoformat()
         payload   = {"timestamp": timestamp, "stage": stage, "data": data}
         entry_hash = hashlib.sha256(json.dumps(payload).encode()).hexdigest()
-        with open(self.log_file, "a") as f:
-            f.write(json.dumps({"hash": entry_hash, "content": payload}) + "\n")
+        try:
+            with open(self.log_file, "a") as f:
+                f.write(json.dumps({"hash": entry_hash, "content": payload}) + "\n")
+        except OSError as e:
+            logger.error("Failed to write codex for session=%s stage=%s: %s", self.session_id, stage, e)
+            raise
         return entry_hash
 
     def get_logs(self) -> List[Dict[str, Any]]:
         if not os.path.exists(self.log_file):
             return []
-        with open(self.log_file) as f:
-            return [json.loads(line) for line in f if line.strip()]
+        logs = []
+        try:
+            with open(self.log_file) as f:
+                for lineno, line in enumerate(f, 1):
+                    if not line.strip():
+                        continue
+                    try:
+                        logs.append(json.loads(line))
+                    except json.JSONDecodeError as e:
+                        logger.warning(
+                            "Skipping malformed codex entry at line %d in %s: %s",
+                            lineno, self.log_file, e,
+                        )
+        except OSError as e:
+            logger.error("Failed to read codex for session=%s: %s", self.session_id, e)
+        return logs
 
     def rollback(self, target_hash: str) -> Optional[Dict[str, Any]]:
         for log in self.get_logs():
