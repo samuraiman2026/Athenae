@@ -30,6 +30,7 @@ class SymposiumRequest(BaseModel):
     session_id:        Optional[str] = None
     pivot_msg:         Optional[str] = None
     resume_session_id: Optional[str] = None
+    output_dir:        Optional[str] = None
 
 class RollbackRequest(BaseModel):
     target_hash: str
@@ -95,6 +96,7 @@ async def stream_build(request: SymposiumRequest):
         "stage_results":   resume_stage_results,
         "hashed_logs":     resume_hashed_logs,
         "start_stage":     start_stage,
+        "output_dir":      request.output_dir,
     }
     if request.pivot_msg:
         initial_state["messages"].append(
@@ -110,6 +112,11 @@ async def stream_build(request: SymposiumRequest):
             ):
                 for node_name, node_output in chunk.items():
                     if node_name == "Codex_Commit":
+                        written = node_output.get("output_files", [])
+                        prev    = node_output.get("stage_results", {})
+                        if written:
+                            out_dir = request.output_dir or f"output/{session_id}"
+                            yield f"data: {json.dumps({'event': 'files_written', 'session_id': session_id, 'output_dir': out_dir, 'files': written})}\n\n"
                         continue
 
                     event: dict = {

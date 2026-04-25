@@ -1,4 +1,5 @@
 import os
+import re
 import logging
 from langgraph.graph import StateGraph, END
 from state import AthenaeState, Stage, MAX_QA_ATTEMPTS
@@ -41,6 +42,25 @@ _STAGE_AGENTS = {
 
 _RESUME_STAGE_ORDER = ["Complexity", "Research", "Scope", "Plan", "Build", "QA", "Retro"]
 
+_CODE_BLOCK_RE = re.compile(
+    r"###\s+`([^`]+)`\s*\n```[^\n]*\n(.*?)```",
+    re.DOTALL,
+)
+
+
+def _write_build_files(output: str, output_dir: str) -> list:
+    """Parse Archimedes' named code blocks and write them to output_dir."""
+    written = []
+    for path, content in _CODE_BLOCK_RE.findall(output):
+        full = os.path.join(output_dir, path)
+        dir_path = os.path.dirname(full)
+        if dir_path:
+            os.makedirs(dir_path, exist_ok=True)
+        with open(full, "w") as f:
+            f.write(content)
+        written.append(path)
+    return written
+
 
 def codex_commit_node(state: AthenaeState):
     """Commits current stage output to the session codex and updates stage_results."""
@@ -51,7 +71,7 @@ def codex_commit_node(state: AthenaeState):
             start_idx = _RESUME_STAGE_ORDER.index(state.start_stage)
             if curr_idx < start_idx:
                 logger.debug("Resume: skipping codex commit for pass-through stage %s", state.current_stage.value)
-                return {"hashed_logs": state.hashed_logs, "stage_results": state.stage_results}
+                return {"hashed_logs": state.hashed_logs, "stage_results": state.stage_results, "output_files": state.output_files}
         except ValueError:
             pass
 
@@ -71,9 +91,21 @@ def codex_commit_node(state: AthenaeState):
         logger.error("Codex commit failed for stage %s: %s", state.current_stage.value, e)
         entry_hash = "commit-failed"
 
+    new_output_files = list(state.output_files)
+    if state.current_stage == Stage.BUILD and last_output:
+        out_dir = state.output_dir or os.path.join("output", state.session_id)
+        try:
+            written = _write_build_files(last_output, out_dir)
+            if written:
+                new_output_files = new_output_files + written
+                logger.info("Wrote %d file(s) to %s/", len(written), out_dir)
+        except Exception as e:
+            logger.error("File write failed after Build: %s", e)
+
     return {
         "hashed_logs":   state.hashed_logs + [entry_hash],
         "stage_results": {**state.stage_results, state.current_stage.value: last_output},
+        "output_files":  new_output_files,
     }
 
 

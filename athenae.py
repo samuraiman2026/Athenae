@@ -209,7 +209,7 @@ def _wait_for_server(timeout=20):
 
 # ─── streaming + rendering ────────────────────────────────────────────────────
 
-def _stream(task, context="", code_context="", pivot="", resume=None):
+def _stream(task, context="", code_context="", pivot="", resume=None, output_dir=None):
     payload = {"task": task, "context": context}
     if code_context:
         payload["code_context"] = code_context
@@ -217,6 +217,8 @@ def _stream(task, context="", code_context="", pivot="", resume=None):
         payload["pivot_msg"] = pivot
     if resume:
         payload["resume_session_id"] = resume
+    if output_dir:
+        payload["output_dir"] = output_dir
 
     req = urllib.request.Request(
         f"http://127.0.0.1:{PORT}/symposium/stream",
@@ -267,6 +269,15 @@ def _render(ev):
             verdict = "✓  approved" if approved else "✗  blocked"
             suffix  = f"  (attempt {attempts}/3)" if attempts else ""
             print(f"  │\n  │  {verdict}{suffix}")
+        print(f"  └{'─' * (W + 2)}┘\n")
+
+    elif t == "files_written":
+        files   = ev.get("files", [])
+        out_dir = ev.get("output_dir", "output/…")
+        label   = f"ARCHIMEDES  Files   "
+        print(f"  ┌─ {label} {'─' * (W - len(label) - 1)}┐")
+        for fp in files:
+            print(f"  │  {out_dir}/{fp}")
         print(f"  └{'─' * (W + 2)}┘\n")
 
     elif t == "complete":
@@ -332,8 +343,9 @@ def _parse_args():
     p.add_argument("--file", "-f", metavar="PATH", default=None, help="Existing code file")
     p.add_argument("--context", "-c", metavar="TEXT", default="", help="Extra instructions")
     p.add_argument("--pivot",   "-p", metavar="MSG",        default="",   help="Pivot message")
-    p.add_argument("--resume", "-r", metavar="SESSION_ID",  default=None, help="Resume a previous session, replaying its context and starting fresh from Build")
-    p.add_argument("--debug",        action="store_true",                  help="Enable verbose debug logging")
+    p.add_argument("--resume", "-r",  metavar="SESSION_ID", default=None, help="Resume a previous session, replaying its context and starting fresh from Build")
+    p.add_argument("--output", "-o",  metavar="PATH",       default=None, help="Directory to write generated files into (default: output/<session_id>/)")
+    p.add_argument("--debug",         action="store_true",                 help="Enable verbose debug logging")
     return p.parse_args()
 
 
@@ -439,8 +451,12 @@ def main():
     if resume:
         print(f"  Resuming session {resume} — replaying Research/Scope/Plan context, rebuilding from Build.\n")
 
+    output_dir = os.path.expanduser(args.output) if args.output else None
+    if output_dir:
+        print(f"  Output directory: {output_dir}\n")
+
     try:
-        _stream(task, manual_context, code_context, pivot, resume)
+        _stream(task, manual_context, code_context, pivot, resume, output_dir)
     except KeyboardInterrupt:
         print("\n\n  Symposium interrupted.\n")
         sys.exit(0)

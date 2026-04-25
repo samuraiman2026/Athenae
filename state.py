@@ -28,3 +28,5 @@ class AthenaeState(BaseModel):
     qa_attempts: int = Field(default=0)
     code_context: str = Field(default="")
     start_stage: Optional[str] = Field(default=None)
+    output_dir: Optional[str] = Field(default=None)
+    output_files: List[str] = Field(default_factory=list)
