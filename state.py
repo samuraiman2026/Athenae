@@ -25,3 +25,4 @@ class AthenaeState(BaseModel):
     is_approved: bool = Field(default=False)
     pivot_requested: bool = Field(default=False)
     qa_attempts: int = Field(default=0)
+    code_context: str = Field(default="")

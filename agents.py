@@ -27,6 +27,24 @@ def _invoke_with_retry(llm, messages: list, max_attempts: int = 3):
             time.sleep(delays[attempt])
 
 
+# ─── code context helpers ─────────────────────────────────────────────────────
+
+def _extract_file_tree(code_context: str) -> str:
+    """Return just the file paths from a code context block — ~50 tokens vs 27k."""
+    if not code_context:
+        return ""
+    paths = []
+    for line in code_context.split("\n"):
+        s = line.strip()
+        if s.startswith("─── ") and s.endswith(" ───"):
+            paths.append(s[4:-4].strip())
+        elif s.startswith("=== FILE:") and s.endswith("==="):
+            paths.append(s[9:-3].strip())
+    if paths:
+        return "Files in context:\n" + "\n".join(f"  {p}" for p in paths)
+    return code_context[:300]
+
+
 # ─── context trimming ─────────────────────────────────────────────────────────
 
 def _trim_context(messages: Sequence[BaseMessage], keep_last: int = 4) -> List[BaseMessage]:
@@ -91,7 +109,7 @@ class SymposiumFactory:
             "Deliver a concise feasibility analysis: what is the core problem, what are the risks, "
             "and what is the simplest viable approach."
         )
-        return self._create_node(prompt, Stage.RESEARCH)
+        return self._create_node(prompt, Stage.RESEARCH, code_mode="tree")
 
     def get_euclid(self):
         """Codebase Expert — Mentor: Torvalds"""
@@ -101,7 +119,7 @@ class SymposiumFactory:
             "Call out any structural problems plainly. Output: module list, dependency graph, "
             "and any red flags in the proposed architecture."
         )
-        return self._create_node(prompt, Stage.SCOPE)
+        return self._create_node(prompt, Stage.SCOPE, code_mode="full")
 
     def get_plato(self, stage: Stage = Stage.PLAN):
         """Orchestrator — Mentor: Napoleon. Used for Plan and Retro nodes."""
@@ -121,7 +139,7 @@ class SymposiumFactory:
             "No pseudocode. No placeholders. No bloat. "
             "Structure your output as named code blocks with file paths as headers."
         )
-        return self._create_node(prompt, Stage.BUILD)
+        return self._create_node(prompt, Stage.BUILD, code_mode="full")
 
     def get_diogenes(self):
         """QA Gatekeeper — Mentor: Sherlock Holmes"""
@@ -176,13 +194,16 @@ class SymposiumFactory:
             }
         return node
 
-    def _create_node(self, system_prompt: str, stage: Stage):
+    def _create_node(self, system_prompt: str, stage: Stage, code_mode: str = "none"):
         def node(state: AthenaeState):
             handoff  = _build_handoff(state)
             trimmed  = _trim_context(state.messages)
             messages = [SystemMessage(content=system_prompt)]
             if handoff:
                 messages.append(handoff)
+            if state.code_context and code_mode != "none":
+                section = state.code_context if code_mode == "full" else _extract_file_tree(state.code_context)
+                messages.append(SystemMessage(content=f"=== Code Context ===\n{section}"))
             messages += trimmed
             response = _invoke_with_retry(self.llm, messages)
             return {

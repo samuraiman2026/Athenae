@@ -7,7 +7,7 @@ import json
 import pytest
 from langchain_core.messages import HumanMessage, AIMessage, SystemMessage
 
-from agents import _trim_context, _build_handoff, _invoke_with_retry
+from agents import _trim_context, _build_handoff, _invoke_with_retry, _extract_file_tree
 from state import AthenaeState, Stage, MAX_QA_ATTEMPTS
 from codex_handler import CodexHandler
 
@@ -69,6 +69,39 @@ class TestTrimContext:
         dropped = set(m.content for m in msgs[1:6])
         present = set(m.content for m in result)
         assert not dropped & present
+
+
+# ─── file tree extraction ─────────────────────────────────────────────────────
+
+class TestExtractFileTree:
+    _DIR_CTX = (
+        "=== EXISTING CODEBASE: myapp/ ===\n"
+        "\n─── src/main.py ───\nprint('hello')\n"
+        "\n─── src/utils.py ───\ndef helper(): pass\n"
+        "\n=== END CODEBASE (2 files) ==="
+    )
+    _FILE_CTX = "=== FILE: auth.py ===\n\ncontent here\n\n=== END: auth.py ==="
+
+    def test_empty_returns_empty(self):
+        assert _extract_file_tree("") == ""
+
+    def test_extracts_dir_paths(self):
+        result = _extract_file_tree(self._DIR_CTX)
+        assert "src/main.py" in result
+        assert "src/utils.py" in result
+
+    def test_extracts_single_file(self):
+        result = _extract_file_tree(self._FILE_CTX)
+        assert "auth.py" in result
+
+    def test_no_code_content_in_tree(self):
+        result = _extract_file_tree(self._DIR_CTX)
+        assert "print('hello')" not in result
+        assert "def helper" not in result
+
+    def test_fallback_for_unknown_format(self):
+        result = _extract_file_tree("some random context string")
+        assert len(result) <= 300
 
 
 # ─── structured handoff ───────────────────────────────────────────────────────

@@ -17,9 +17,10 @@ app = FastAPI(title="Athenae: The Vibe Coder's War Room")
 
 class SymposiumRequest(BaseModel):
     task: str
-    context:   Optional[str] = ""
-    session_id: Optional[str] = None
-    pivot_msg:  Optional[str] = None
+    context:      Optional[str] = ""
+    code_context: Optional[str] = ""
+    session_id:   Optional[str] = None
+    pivot_msg:    Optional[str] = None
 
 class RollbackRequest(BaseModel):
     target_hash: str
@@ -49,9 +50,14 @@ async def stream_build(request: SymposiumRequest):
     codex = CodexHandler(session_id=session_id)
     codex.save_session_meta(task=request.task)
 
+    task_msg = f"Task: {request.task}"
+    if request.context:
+        task_msg += f"\nContext: {request.context}"
+
     initial_state = {
         "session_id":     session_id,
-        "messages":       [HumanMessage(content=f"Task: {request.task}\nContext: {request.context}")],
+        "messages":       [HumanMessage(content=task_msg)],
+        "code_context":   request.code_context or "",
         "current_stage":  Stage.RESEARCH,
         "pivot_requested": bool(request.pivot_msg),
     }

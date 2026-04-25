@@ -208,8 +208,10 @@ def _wait_for_server(timeout=20):
 
 # ─── streaming + rendering ────────────────────────────────────────────────────
 
-def _stream(task, context="", pivot=""):
+def _stream(task, context="", code_context="", pivot=""):
     payload = {"task": task, "context": context}
+    if code_context:
+        payload["code_context"] = code_context
     if pivot:
         payload["pivot_msg"] = pivot
 
@@ -357,8 +359,7 @@ def main():
         manual_context = input("  > ").strip()
         print()
 
-    context = _build_context(code_context, manual_context)
-    pivot   = args.pivot
+    pivot = args.pivot
 
     # ── confirm and run ──
     print(f"  Task: {task}")
@@ -375,7 +376,7 @@ def main():
         print("  Try running manually: uvicorn main:app\n")
         sys.exit(1)
 
-    _stream(task, context, pivot)
+    _stream(task, manual_context, code_context, pivot)
 
 
 if __name__ == "__main__":
