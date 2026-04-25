@@ -43,7 +43,7 @@ _STAGE_AGENTS = {
 _RESUME_STAGE_ORDER = ["Complexity", "Research", "Scope", "Plan", "Build", "QA", "Retro"]
 
 _CODE_BLOCK_RE = re.compile(
-    r"###\s+`([^`]+)`\s*\n```[^\n]*\n(.*?)```",
+    r"###\s+`?([^`\n]+?)`?\s*\n```[^\n]*\n(.*?)```",
     re.DOTALL,
 )
 
