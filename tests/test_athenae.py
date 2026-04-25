@@ -7,7 +7,7 @@ import json
 import pytest
 from langchain_core.messages import HumanMessage, AIMessage, SystemMessage
 
-from agents import _trim_context, _build_handoff, _invoke_with_retry, _extract_file_tree
+from agents import _trim_context, _build_handoff, _invoke_with_retry, _extract_file_tree, _is_resume_passthrough
 from state import AthenaeState, Stage, MAX_QA_ATTEMPTS
 from codex_handler import CodexHandler
 
@@ -327,3 +327,59 @@ class TestCodexHandler:
         (tmp_path / "orphan").mkdir()
         (tmp_path / "orphan" / "codex.jsonl").write_text("")
         assert CodexHandler.list_sessions(log_dir=str(tmp_path)) == []
+
+    def test_load_for_resume_returns_stage_results(self, tmp_path):
+        ch = CodexHandler(session_id="r1", log_dir=str(tmp_path))
+        ch.save_session_meta(task="build a thing")
+        ch.commit("Complexity", {"output": "Complexity Assessment: COMPLEX\nReasoning: deep", "agent": "PLATO",    "is_approved": False, "qa_attempts": 0, "current_stage": "Complexity"})
+        ch.commit("Research",   {"output": "Research findings",                                "agent": "ARISTOTLE","is_approved": False, "qa_attempts": 0, "current_stage": "Research"})
+        result = CodexHandler.load_for_resume("r1", log_dir=str(tmp_path))
+        assert result is not None
+        assert result["stage_results"]["Complexity"] == "Complexity Assessment: COMPLEX\nReasoning: deep"
+        assert result["stage_results"]["Research"]   == "Research findings"
+        assert result["stage_results"]["complexity_score"] is True
+        assert result["task"] == "build a thing"
+        assert len(result["hashed_logs"]) == 2
+
+    def test_load_for_resume_complexity_score_simple(self, tmp_path):
+        ch = CodexHandler(session_id="r2", log_dir=str(tmp_path))
+        ch.save_session_meta(task="write docs")
+        ch.commit("Complexity", {"output": "Complexity Assessment: SIMPLE\nReasoning: just docs", "agent": "PLATO", "is_approved": False, "qa_attempts": 0, "current_stage": "Complexity"})
+        result = CodexHandler.load_for_resume("r2", log_dir=str(tmp_path))
+        assert result["stage_results"]["complexity_score"] is False
+
+    def test_load_for_resume_nonexistent_returns_none(self, tmp_path):
+        assert CodexHandler.load_for_resume("no-such-session", log_dir=str(tmp_path)) is None
+
+
+# ─── resume pass-through logic ────────────────────────────────────────────────
+
+class TestResumePassthrough:
+    def _state(self, start_stage=None, stage_results=None):
+        return AthenaeState(start_stage=start_stage, stage_results=stage_results or {})
+
+    def test_no_passthrough_without_start_stage(self):
+        s = self._state()
+        assert _is_resume_passthrough(s, Stage.COMPLEXITY) is False
+        assert _is_resume_passthrough(s, Stage.BUILD)      is False
+
+    def test_stages_before_start_are_passthrough(self):
+        s = self._state(start_stage="Build")
+        assert _is_resume_passthrough(s, Stage.COMPLEXITY) is True
+        assert _is_resume_passthrough(s, Stage.RESEARCH)   is True
+        assert _is_resume_passthrough(s, Stage.SCOPE)      is True
+        assert _is_resume_passthrough(s, Stage.PLAN)       is True
+
+    def test_start_stage_itself_is_not_passthrough(self):
+        s = self._state(start_stage="Build")
+        assert _is_resume_passthrough(s, Stage.BUILD) is False
+
+    def test_stages_after_start_are_not_passthrough(self):
+        s = self._state(start_stage="Build")
+        assert _is_resume_passthrough(s, Stage.QA)   is False
+        assert _is_resume_passthrough(s, Stage.RETRO) is False
+
+    def test_unknown_stage_value_returns_false(self):
+        s = self._state(start_stage="Build")
+        # AGORA is not in _STAGE_ORDER — should not raise, should return False
+        assert _is_resume_passthrough(s, Stage.AGORA) is False

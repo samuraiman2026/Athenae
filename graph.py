@@ -39,8 +39,22 @@ _STAGE_AGENTS = {
 }
 
 
+_RESUME_STAGE_ORDER = ["Complexity", "Research", "Scope", "Plan", "Build", "QA", "Retro"]
+
+
 def codex_commit_node(state: AthenaeState):
     """Commits current stage output to the session codex and updates stage_results."""
+    # Skip disk write for pass-through stages during resume — they already exist in the codex
+    if state.start_stage:
+        try:
+            curr_idx  = _RESUME_STAGE_ORDER.index(state.current_stage.value)
+            start_idx = _RESUME_STAGE_ORDER.index(state.start_stage)
+            if curr_idx < start_idx:
+                logger.debug("Resume: skipping codex commit for pass-through stage %s", state.current_stage.value)
+                return {"hashed_logs": state.hashed_logs, "stage_results": state.stage_results}
+        except ValueError:
+            pass
+
     last_output = _extract_last_output(state)
 
     codex = CodexHandler(session_id=state.session_id)

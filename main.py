@@ -24,11 +24,12 @@ app = FastAPI(title="Athenae: The Vibe Coder's War Room")
 
 
 class SymposiumRequest(BaseModel):
-    task: str
-    context:      Optional[str] = ""
-    code_context: Optional[str] = ""
-    session_id:   Optional[str] = None
-    pivot_msg:    Optional[str] = None
+    task:              str
+    context:           Optional[str] = ""
+    code_context:      Optional[str] = ""
+    session_id:        Optional[str] = None
+    pivot_msg:         Optional[str] = None
+    resume_session_id: Optional[str] = None
 
 class RollbackRequest(BaseModel):
     target_hash: str
@@ -62,6 +63,22 @@ async def stream_build(request: SymposiumRequest):
     """
     session_id = request.session_id or uuid4().hex[:8]
 
+    # ── resume: load previous session's stage outputs ──
+    resume_stage_results: dict = {}
+    resume_hashed_logs:   list = []
+    start_stage: Optional[str] = None
+
+    if request.resume_session_id:
+        resume_data = CodexHandler.load_for_resume(request.resume_session_id)
+        if not resume_data:
+            async def _bad_resume():
+                yield f"data: {json.dumps({'event': 'error', 'detail': f'Session {request.resume_session_id} not found or has no stages.'})}\n\n"
+            return StreamingResponse(_bad_resume(), media_type="text/event-stream")
+        resume_stage_results = resume_data["stage_results"]
+        resume_hashed_logs   = resume_data["hashed_logs"]
+        start_stage          = "Build"
+        logger.info("Resuming from session %s → starting at Build", request.resume_session_id)
+
     codex = CodexHandler(session_id=session_id)
     codex.save_session_meta(task=request.task)
 
@@ -70,11 +87,14 @@ async def stream_build(request: SymposiumRequest):
         task_msg += f"\nContext: {request.context}"
 
     initial_state = {
-        "session_id":     session_id,
-        "messages":       [HumanMessage(content=task_msg)],
-        "code_context":   request.code_context or "",
-        "current_stage":  Stage.COMPLEXITY,
+        "session_id":      session_id,
+        "messages":        [HumanMessage(content=task_msg)],
+        "code_context":    request.code_context or "",
+        "current_stage":   Stage.COMPLEXITY,
         "pivot_requested": bool(request.pivot_msg),
+        "stage_results":   resume_stage_results,
+        "hashed_logs":     resume_hashed_logs,
+        "start_stage":     start_stage,
     }
     if request.pivot_msg:
         initial_state["messages"].append(

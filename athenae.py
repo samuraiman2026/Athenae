@@ -209,12 +209,14 @@ def _wait_for_server(timeout=20):
 
 # ─── streaming + rendering ────────────────────────────────────────────────────
 
-def _stream(task, context="", code_context="", pivot=""):
+def _stream(task, context="", code_context="", pivot="", resume=None):
     payload = {"task": task, "context": context}
     if code_context:
         payload["code_context"] = code_context
     if pivot:
         payload["pivot_msg"] = pivot
+    if resume:
+        payload["resume_session_id"] = resume
 
     req = urllib.request.Request(
         f"http://127.0.0.1:{PORT}/symposium/stream",
@@ -329,8 +331,9 @@ def _parse_args():
     p.add_argument("--dir",  "-d", metavar="PATH", default=None, help="Existing codebase directory")
     p.add_argument("--file", "-f", metavar="PATH", default=None, help="Existing code file")
     p.add_argument("--context", "-c", metavar="TEXT", default="", help="Extra instructions")
-    p.add_argument("--pivot",   "-p", metavar="MSG",  default="", help="Pivot message")
-    p.add_argument("--debug",        action="store_true",          help="Enable verbose debug logging")
+    p.add_argument("--pivot",   "-p", metavar="MSG",        default="",   help="Pivot message")
+    p.add_argument("--resume", "-r", metavar="SESSION_ID",  default=None, help="Resume a previous session, replaying its context and starting fresh from Build")
+    p.add_argument("--debug",        action="store_true",                  help="Enable verbose debug logging")
     return p.parse_args()
 
 
@@ -350,6 +353,29 @@ def main():
             datefmt="%H:%M:%S",
         )
         print("  [debug mode enabled]\n")
+
+    resume = args.resume
+
+    # ── if resuming, show the original session's task as the default ──
+    if resume and not args.task:
+        meta_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "logs", resume, "session.json")
+        original_task = ""
+        if os.path.exists(meta_path):
+            try:
+                with open(meta_path) as f:
+                    original_task = json.load(f).get("task", "")
+            except Exception:
+                pass
+        if original_task:
+            print(f"  Resuming session: {resume}")
+            print(f"  Original task:    {original_task}")
+            print(f"  Focus? (press enter to keep original task, or describe what to fix)")
+            override = input("  > ").strip()
+            print()
+            args.task = override if override else original_task
+        else:
+            print(f"  Session {resume} not found. Check the ID and try again.\n")
+            sys.exit(1)
 
     # ── gather task ──
     task = args.task
@@ -410,8 +436,11 @@ def main():
         print(f"  Or start manually: uvicorn main:app --port {PORT}\n")
         sys.exit(1)
 
+    if resume:
+        print(f"  Resuming session {resume} — replaying Research/Scope/Plan context, rebuilding from Build.\n")
+
     try:
-        _stream(task, manual_context, code_context, pivot)
+        _stream(task, manual_context, code_context, pivot, resume)
     except KeyboardInterrupt:
         print("\n\n  Symposium interrupted.\n")
         sys.exit(0)

@@ -81,6 +81,20 @@ def _trim_context(messages: Sequence[BaseMessage], keep_last: int = 6) -> List[B
     return msgs[:1] + msgs[-keep_last:]
 
 
+# ─── resume helpers ───────────────────────────────────────────────────────────
+
+_STAGE_ORDER = ["Complexity", "Research", "Scope", "Plan", "Build", "QA", "Retro"]
+
+def _is_resume_passthrough(state: AthenaeState, stage: Stage) -> bool:
+    """True when this stage should be replayed from cache rather than re-run by the LLM."""
+    if not state.start_stage:
+        return False
+    try:
+        return _STAGE_ORDER.index(stage.value) < _STAGE_ORDER.index(state.start_stage)
+    except ValueError:
+        return False
+
+
 # ─── structured handoff ───────────────────────────────────────────────────────
 
 _STAGE_AGENTS = {
@@ -145,6 +159,13 @@ class SymposiumFactory:
         )
 
         def node(state: AthenaeState):
+            if _is_resume_passthrough(state, Stage.COMPLEXITY):
+                logger.debug("Resume: replaying Complexity from previous session")
+                return {
+                    "current_stage": Stage.COMPLEXITY,
+                    "messages":      [AIMessage(content=state.stage_results.get("Complexity", ""))],
+                }
+
             task = state.messages[0].content if state.messages else ""
             context_summary = state.code_context[:1000] if state.code_context else "No existing code."
             logger.debug("Complexity stage: evaluating task (%d chars)", len(task))
@@ -238,6 +259,15 @@ class SymposiumFactory:
         )
 
         def node(state: AthenaeState):
+            if _is_resume_passthrough(state, Stage.QA):
+                logger.debug("Resume: replaying QA from previous session")
+                return {
+                    "current_stage": Stage.QA,
+                    "is_approved":   False,
+                    "qa_attempts":   state.qa_attempts + 1,
+                    "messages":      [HumanMessage(content=state.stage_results.get("QA", ""))],
+                }
+
             logger.debug("QA stage: attempt %d/%d", state.qa_attempts + 1, MAX_QA_ATTEMPTS)
             handoff  = _build_handoff(state)
             trimmed  = _trim_context(state.messages)
@@ -307,6 +337,13 @@ class SymposiumFactory:
 
     def _create_node(self, system_prompt: str, stage: Stage, code_mode: str = "none"):
         def node(state: AthenaeState):
+            if _is_resume_passthrough(state, stage):
+                logger.debug("Resume: replaying stage %s from previous session", stage.value)
+                return {
+                    "current_stage": stage,
+                    "messages":      [AIMessage(content=state.stage_results.get(stage.value, ""))],
+                }
+
             logger.debug("Stage %s: building messages (code_mode=%s)", stage.value, code_mode)
             handoff  = _build_handoff(state)
             trimmed  = _trim_context(state.messages)

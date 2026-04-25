@@ -1,6 +1,6 @@
 from enum import Enum
 from uuid import uuid4
-from typing import List, Dict, Any, Annotated, Sequence
+from typing import List, Dict, Any, Annotated, Sequence, Optional
 from pydantic import BaseModel, Field
 from langchain_core.messages import BaseMessage
 from langgraph.graph.message import add_messages
@@ -27,3 +27,4 @@ class AthenaeState(BaseModel):
     pivot_requested: bool = Field(default=False)
     qa_attempts: int = Field(default=0)
     code_context: str = Field(default="")
+    start_stage: Optional[str] = Field(default=None)

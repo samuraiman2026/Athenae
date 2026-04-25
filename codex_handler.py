@@ -87,6 +87,43 @@ class CodexHandler:
     # ─── sessions index ───────────────────────────────────────────────────────
 
     @staticmethod
+    def load_for_resume(session_id: str, log_dir: str = LOG_DIR) -> Optional[Dict[str, Any]]:
+        """Loads stage outputs from a previous session so a new run can replay them as context."""
+        codex = CodexHandler(session_id=session_id, log_dir=log_dir)
+        logs  = codex.get_logs()
+        if not logs:
+            logger.warning("No codex entries found for resume session %s", session_id)
+            return None
+
+        stage_results: Dict[str, Any] = {}
+        hashed_logs:   List[str]      = []
+
+        for entry in logs:
+            hashed_logs.append(entry["hash"])
+            data   = entry["content"]["data"]
+            stage  = entry["content"]["stage"]
+            output = data.get("output", "")
+            stage_results[stage] = output
+
+        # Restore the complexity_score boolean from the Complexity output text.
+        # Match ": COMPLEX" to avoid false-positive on the word "Complexity" itself.
+        complexity_text = stage_results.get("Complexity", "")
+        stage_results["complexity_score"] = ": COMPLEX" in complexity_text
+
+        # Load the original task from session metadata
+        task = ""
+        meta_path = os.path.join(log_dir, session_id, "session.json")
+        if os.path.exists(meta_path):
+            try:
+                with open(meta_path) as f:
+                    task = json.load(f).get("task", "")
+            except (OSError, json.JSONDecodeError) as e:
+                logger.warning("Could not read session meta for %s: %s", session_id, e)
+
+        logger.info("Loaded %d stages from session %s for resume", len(hashed_logs), session_id)
+        return {"stage_results": stage_results, "hashed_logs": hashed_logs, "task": task}
+
+    @staticmethod
     def list_sessions(log_dir: str = LOG_DIR) -> List[Dict[str, Any]]:
         """Returns all session metadata, newest first."""
         sessions = []
