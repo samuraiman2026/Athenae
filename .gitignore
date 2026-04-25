@@ -1,0 +1,17 @@
+# env — never commit your API keys
+.env
+
+# python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+env/
+
+# logs generated at runtime
+logs/
+athenae_logs/
+
+# mac
+.DS_Store

@@ -1,8 +1,8 @@
 langgraph
 langchain-google-genai
+langchain-core
 fastapi
-uvicorn
+uvicorn[standard]
 pydantic
 python-dotenv
-docker
-langchain-core
+pytest
