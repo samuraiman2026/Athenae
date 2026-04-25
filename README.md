@@ -70,6 +70,40 @@ python athenae.py
 
 ---
 
+## Working with existing code
+
+Point Athenae at a file or folder and it reads the code before the Symposium starts. Every agent receives the full codebase as context — Euclid maps the existing structure, Archimedes modifies rather than rewrites.
+
+**Single file:**
+```bash
+python athenae.py "add input validation to all endpoints" --file ./api/routes.py
+```
+
+**Entire project:**
+```bash
+python athenae.py "add dark mode" --dir ./my-app
+```
+
+**With extra instructions:**
+```bash
+python athenae.py "add rate limiting" --dir ./src --context "use Redis, keep existing middleware"
+```
+
+**Interactive** (no flags needed — it asks):
+```bash
+python athenae.py
+# → What do you want to do?
+# → Existing code? Enter a file or folder path, or press enter to skip.
+```
+
+What gets loaded from a directory:
+- All `.js .ts .py .go .rs .html .css .json .yaml .md` files
+- Skips `node_modules`, `.git`, `__pycache__`, `dist`, `build`, `icons`
+- Per-file cap: 30 KB — larger files are truncated with a notice
+- Total cap: 120 KB across all files
+
+---
+
 ## Redirecting mid-run
 
 Changed your mind halfway through? Pass a pivot as the third argument:

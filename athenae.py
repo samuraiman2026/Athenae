@@ -2,9 +2,11 @@
 """
 Athenae — start here.
 
-  python athenae.py                           interactive: prompts for your task
-  python athenae.py "build a todo API"        runs directly
-  python athenae.py "build a todo API" "use FastAPI and Postgres"   with context
+  python athenae.py                                    interactive prompts
+  python athenae.py "add dark mode"                    direct task
+  python athenae.py "add dark mode" --dir ./my-app     with existing codebase
+  python athenae.py "fix this bug"  --file ./api.py    with a single file
+  python athenae.py "add dark mode" --dir ./my-app --context "keep it minimal"
 """
 
 # ─── install deps before any project imports ──────────────────────────────────
@@ -28,11 +30,11 @@ def _ensure_deps():
 
 _ensure_deps()
 
-# ─── rest of imports (deps guaranteed above) ──────────────────────────────────
-import time, json, textwrap, threading, urllib.request, urllib.error
+# ─── rest of imports ──────────────────────────────────────────────────────────
+import argparse, time, json, textwrap, threading, urllib.request, urllib.error
 
 PORT = 8765
-W    = 56  # output card width
+W    = 56
 
 AGENT_LABELS = {
     "Research": "ARISTOTLE   Research",
@@ -46,8 +48,125 @@ AGENT_LABELS = {
 
 STAGE_ORDER = ["Research", "Scope", "Plan", "Build", "QA", "Retro"]
 
+# Files to read when scanning a directory
+_CODE_EXTS = {
+    ".py", ".js", ".ts", ".tsx", ".jsx", ".mjs", ".cjs",
+    ".html", ".css", ".scss", ".svelte", ".vue",
+    ".go", ".rs", ".java", ".rb", ".php", ".cs", ".swift", ".kt",
+    ".json", ".yaml", ".yml", ".toml", ".sql", ".sh",
+    ".md", ".txt",
+}
+
+# Directories to always skip
+_SKIP_DIRS = {
+    "node_modules", ".git", "__pycache__", ".venv", "venv", "env",
+    ".next", "dist", "build", ".cache", "coverage", "logs",
+    ".idea", ".vscode", "target", "bin", "obj", ".pytest_cache",
+    "icons", "images", "assets", "fonts",
+}
+
+_MAX_FILE_BYTES  = 30_000   # 30 KB per file
+_MAX_TOTAL_BYTES = 120_000  # 120 KB total across all files
+
+
+# ─── code ingestion ───────────────────────────────────────────────────────────
+
+def _read_file(path: str) -> str:
+    """Read a single file and format it for the agents."""
+    path = os.path.expanduser(os.path.abspath(path))
+    if not os.path.isfile(path):
+        print(f"\n  File not found: {path}\n")
+        sys.exit(1)
+
+    with open(path, "r", errors="replace") as f:
+        content = f.read()
+
+    name = os.path.basename(path)
+    kb   = len(content) / 1024
+    print(f"  Loading: {name}  ({kb:.1f} KB)")
+
+    if len(content) > _MAX_FILE_BYTES:
+        content = content[:_MAX_FILE_BYTES] + f"\n\n... [truncated at 30 KB — {name} continues]"
+
+    return f"=== FILE: {name} ===\n\n{content}\n\n=== END: {name} ==="
+
+
+def _read_dir(dirpath: str) -> str:
+    """Read all code files in a directory and format them for the agents."""
+    dirpath = os.path.expanduser(os.path.abspath(dirpath))
+    if not os.path.isdir(dirpath):
+        print(f"\n  Directory not found: {dirpath}\n")
+        sys.exit(1)
+
+    collected = []
+    total_bytes = 0
+    skipped = []
+
+    for root, dirs, files in os.walk(dirpath):
+        # Prune skipped directories in-place so os.walk doesn't descend into them
+        dirs[:] = sorted(
+            d for d in dirs
+            if d not in _SKIP_DIRS and not d.startswith(".")
+        )
+
+        for fname in sorted(files):
+            _, ext = os.path.splitext(fname)
+            if ext.lower() not in _CODE_EXTS and fname not in ("Makefile", "Dockerfile"):
+                continue
+
+            fpath = os.path.join(root, fname)
+            rel   = os.path.relpath(fpath, dirpath)
+
+            try:
+                with open(fpath, "r", errors="replace") as f:
+                    content = f.read()
+            except Exception:
+                continue
+
+            if total_bytes + len(content) > _MAX_TOTAL_BYTES:
+                skipped.append(rel)
+                continue
+
+            if len(content) > _MAX_FILE_BYTES:
+                content = content[:_MAX_FILE_BYTES] + f"\n... [truncated at 30 KB]"
+
+            collected.append((rel, content))
+            total_bytes += len(content)
+
+    if not collected:
+        print(f"\n  No code files found in: {dirpath}\n")
+        sys.exit(1)
+
+    # Print summary
+    dirname = os.path.basename(dirpath)
+    print(f"  Loading: {dirname}/  ({len(collected)} files, {total_bytes/1024:.0f} KB)")
+    for rel, content in collected:
+        lines = content.count("\n")
+        print(f"    ├── {rel}  ({lines} lines)")
+    if skipped:
+        print(f"    └── skipped {len(skipped)} file(s) — over size limit")
+
+    # Format for agents
+    parts = [f"=== EXISTING CODEBASE: {dirname}/ ===\n"]
+    for rel, content in collected:
+        parts.append(f"\n{'─'*3} {rel} {'─'*3}\n{content}")
+    parts.append(f"\n\n=== END CODEBASE ({len(collected)} files) ===")
+
+    return "\n".join(parts)
+
+
+def _build_context(code_context: str, manual_context: str) -> str:
+    """Merge code context and any manual context the user typed."""
+    parts = []
+    if code_context:
+        parts.append(code_context)
+    if manual_context:
+        parts.append(f"Additional instructions: {manual_context}")
+    return "\n\n".join(parts)
+
 
 # ─── first-run: check and save API key ────────────────────────────────────────
+
 def _ensure_api_key():
     from dotenv import load_dotenv
     load_dotenv()
@@ -71,6 +190,7 @@ def _ensure_api_key():
 
 
 # ─── server ───────────────────────────────────────────────────────────────────
+
 def _start_server():
     import uvicorn
     uvicorn.run("main:app", host="127.0.0.1", port=PORT, log_level="critical")
@@ -87,6 +207,7 @@ def _wait_for_server(timeout=20):
 
 
 # ─── streaming + rendering ────────────────────────────────────────────────────
+
 def _stream(task, context="", pivot=""):
     payload = {"task": task, "context": context}
     if pivot:
@@ -119,8 +240,7 @@ def _render(ev):
     t = ev.get("event")
 
     if t == "session_start":
-        sid = ev.get("session_id", "")
-        print(f"  session: {sid}\n")
+        print(f"  session: {ev.get('session_id', '')}\n")
 
     elif t == "stage_update":
         node     = ev.get("node", "")
@@ -130,7 +250,6 @@ def _render(ev):
         attempts = ev.get("qa_attempts")
 
         print(f"  ┌─ {label} {'─' * (W - len(label) - 1)}┐")
-
         if content:
             for paragraph in content.split("\n"):
                 paragraph = paragraph.strip()
@@ -139,18 +258,15 @@ def _render(ev):
                     continue
                 for line in textwrap.wrap(paragraph, width=W - 2) or [""]:
                     print(f"  │  {line}")
-
         if approved is not None:
             verdict = "✓  approved" if approved else "✗  blocked"
             suffix  = f"  (attempt {attempts}/3)" if attempts else ""
-            print(f"  │")
-            print(f"  │  {verdict}{suffix}")
-
+            print(f"  │\n  │  {verdict}{suffix}")
         print(f"  └{'─' * (W + 2)}┘\n")
 
     elif t == "complete":
         sid = ev.get("session_id", "")
-        print("  ─" * 30)
+        print("  " + "─" * 58)
         print(f"\n  Symposium complete.")
         print(f"  Full log: http://127.0.0.1:{PORT}/symposium/codex/{sid}\n")
 
@@ -158,22 +274,8 @@ def _render(ev):
         print(f"\n  Error: {ev.get('detail')}\n")
 
 
-# ─── pipeline progress bar ────────────────────────────────────────────────────
-def _progress(active_stage: str):
-    parts = []
-    found = False
-    for s in STAGE_ORDER:
-        if s == active_stage:
-            parts.append(f"[{s}]")
-            found = True
-        elif not found:
-            parts.append(f"✓{s}")
-        else:
-            parts.append(s)
-    print("  " + "  →  ".join(parts) + "\n")
-
-
 # ─── header ───────────────────────────────────────────────────────────────────
+
 def _header():
     print()
     print("  ┌──────────────────────────────────────┐")
@@ -183,32 +285,85 @@ def _header():
     print()
 
 
+# ─── argument parsing ─────────────────────────────────────────────────────────
+
+def _parse_args():
+    p = argparse.ArgumentParser(
+        prog="athenae",
+        description="The Vibe Coder's Symposium",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""examples:
+  python athenae.py
+  python athenae.py "add dark mode"
+  python athenae.py "add dark mode" --dir ./my-app
+  python athenae.py "fix the auth bug" --file ./src/auth.py
+  python athenae.py "add tests" --dir ./src --context "use pytest"
+        """
+    )
+    p.add_argument("task",      nargs="?", default=None,  help="What to do")
+    p.add_argument("--dir",  "-d", metavar="PATH", default=None, help="Existing codebase directory")
+    p.add_argument("--file", "-f", metavar="PATH", default=None, help="Existing code file")
+    p.add_argument("--context", "-c", metavar="TEXT", default="", help="Extra instructions")
+    p.add_argument("--pivot",   "-p", metavar="MSG",  default="", help="Pivot message")
+    return p.parse_args()
+
+
 # ─── main ─────────────────────────────────────────────────────────────────────
+
 def main():
     _ensure_api_key()
     _header()
 
-    args = sys.argv[1:]
+    args = _parse_args()
 
-    if args:
-        task    = args[0]
-        context = args[1] if len(args) > 1 else ""
-        pivot   = args[2] if len(args) > 2 else ""
-    else:
-        print("  What do you want to build?")
+    # ── gather task ──
+    task = args.task
+    if not task:
+        print("  What do you want to do?")
         task = input("  > ").strip()
         if not task:
             sys.exit(0)
         print()
-        print("  Any extra context? (stack preferences, constraints, etc.)")
-        print("  Press enter to skip.")
-        context = input("  > ").strip()
-        pivot   = ""
+
+    # ── gather code context ──
+    code_context = ""
+
+    if args.file:
+        print()
+        code_context = _read_file(args.file)
+        print()
+    elif args.dir:
+        print()
+        code_context = _read_dir(args.dir)
+        print()
+    else:
+        # Interactive: ask if there's existing code
+        print("  Existing code? Enter a file or folder path, or press enter to skip.")
+        path = input("  > ").strip()
+        print()
+        if path:
+            path = os.path.expanduser(path)
+            if os.path.isfile(path):
+                code_context = _read_file(path)
+            elif os.path.isdir(path):
+                code_context = _read_dir(path)
+            else:
+                print(f"  Path not found: {path} — continuing without code context.\n")
+
+    # ── gather manual context ──
+    manual_context = args.context
+    if not manual_context and not args.file and not args.dir:
+        print("  Any extra instructions? (stack preferences, constraints, etc.) Press enter to skip.")
+        manual_context = input("  > ").strip()
         print()
 
+    context = _build_context(code_context, manual_context)
+    pivot   = args.pivot
+
+    # ── confirm and run ──
     print(f"  Task: {task}")
-    if context:
-        print(f"  Context: {context}")
+    if manual_context:
+        print(f"  Context: {manual_context}")
     print()
     print("  Starting the Symposium...\n")
 
