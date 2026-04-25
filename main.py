@@ -58,7 +58,7 @@ async def stream_build(request: SymposiumRequest):
         "session_id":     session_id,
         "messages":       [HumanMessage(content=task_msg)],
         "code_context":   request.code_context or "",
-        "current_stage":  Stage.RESEARCH,
+        "current_stage":  Stage.COMPLEXITY,
         "pivot_requested": bool(request.pivot_msg),
     }
     if request.pivot_msg:

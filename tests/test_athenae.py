@@ -135,10 +135,18 @@ class TestBuildHandoff:
         assert "Use PostgreSQL." in _build_handoff(state).content
 
     def test_truncates_long_output(self):
-        state = AthenaeState(stage_results={"Research": "x" * 1000})
+        state = AthenaeState(stage_results={"Research": "x" * 2000})
         content = _build_handoff(state).content
-        # 400-char cap + "..." means output portion is at most 403 chars
-        assert "x" * 401 not in content
+        # 1500-char cap + "...\n(truncated)"
+        assert "x" * 1501 not in content
+        assert "(truncated)" in content
+
+    def test_build_stage_never_truncated(self):
+        long_code = "print('hello world')\n" * 500  # ~10,000 chars
+        state = AthenaeState(stage_results={"Build": long_code})
+        content = _build_handoff(state).content
+        assert long_code in content
+        assert "(truncated)" not in content
 
     def test_multiple_stages_all_present(self):
         state = AthenaeState(stage_results={
@@ -206,11 +214,12 @@ class TestTransitionGate:
                             pivot_requested=pivot, qa_attempts=qa)
 
     def test_pivot_flag_overrides_all_stages(self):
-        for stage in [Stage.RESEARCH, Stage.SCOPE, Stage.BUILD, Stage.RETRO]:
+        for stage in [Stage.COMPLEXITY, Stage.RESEARCH, Stage.SCOPE, Stage.BUILD, Stage.RETRO]:
             assert self.gate(self._s(stage, pivot=True)) == "Agora"
 
     def test_sequential_pipeline_routing(self):
         expected = [
+            (Stage.COMPLEXITY, "Research"),
             (Stage.RESEARCH, "Scope"),
             (Stage.SCOPE,    "Plan"),
             (Stage.PLAN,     "Build"),

@@ -8,6 +8,7 @@ from langgraph.graph.message import add_messages
 MAX_QA_ATTEMPTS = 3
 
 class Stage(str, Enum):
+    COMPLEXITY = "Complexity"
     RESEARCH = "Research"
     SCOPE = "Scope"
     PLAN = "Plan"
@@ -19,7 +20,7 @@ class Stage(str, Enum):
 class AthenaeState(BaseModel):
     session_id: str = Field(default_factory=lambda: uuid4().hex[:8])
     messages: Annotated[Sequence[BaseMessage], add_messages] = Field(default_factory=list)
-    current_stage: Stage = Field(default=Stage.RESEARCH)
+    current_stage: Stage = Field(default=Stage.COMPLEXITY)
     stage_results: Dict[str, Any] = Field(default_factory=dict)
     hashed_logs: List[str] = Field(default_factory=list)
     is_approved: bool = Field(default=False)

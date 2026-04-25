@@ -89,6 +89,12 @@ python athenae.py "add dark mode" --dir ./my-app
 python athenae.py "add rate limiting" --dir ./src --context "use Redis, keep existing middleware"
 ```
 
+**Pointing to external projects:**
+If your code lives outside the Athenae folder, use absolute or relative paths:
+```bash
+python athenae.py "fix layout" --dir /Users/name/Documents/my-project
+```
+
 **Interactive** (no flags needed — it asks):
 ```bash
 python athenae.py
@@ -101,6 +107,31 @@ What gets loaded from a directory:
 - Skips `node_modules`, `.git`, `__pycache__`, `dist`, `build`, `icons`
 - Per-file cap: 30 KB — larger files are truncated with a notice
 - Total cap: 120 KB across all files
+
+---
+
+## Model Configuration & Complexity
+
+Athenae uses a dynamic model routing system to balance speed and intelligence.
+
+### Smart Complexity Analysis
+Every session begins with **Plato** analyzing your task and codebase. 
+- **Simple tasks** (docs, scripts, styling) use **Gemini 1.5 Flash** for speed.
+- **Complex tasks** (architecture, multi-file logic) automatically upgrade the Planning stage to **Gemini 1.5 Pro**.
+- **Build & QA** stages always use the **Pro** tier to ensure high-quality code and rigorous testing.
+
+### Using Higher Models
+You can override the default models in your `.env` file to use experimental or higher-tier versions:
+
+```env
+# Speed tier (Analysis, Research, Scope)
+ATHENAE_FLASH_MODEL=gemini-2.0-flash-exp
+
+# Intelligence tier (Planning, Build, QA)
+ATHENAE_PRO_MODEL=gemini-1.5-pro-latest
+```
+
+> **Note on Gemini Advanced Subscriptions:** Athenae uses the **Gemini API**, which is separate from the consumer "Gemini Advanced" chat subscription. By using the API, you get access to the same 1.5 Pro engine but with the benefit of Athenae's structured multi-agent workflow and larger code context windows.
 
 ---
 
@@ -195,3 +226,30 @@ pytest tests/ -v
 - **Later** — Web GUI "War Room" with real-time agent feed, codex timeline, and one-click rollback
 
 Full product plan: [VISION.md](./VISION.md)
+----
+
+
+  Run the full project through the Symposium:                                             
+  cd /Users/pranjalmahna/Documents/Athenea
+                                                                                          
+  python athenae.py "add feature X" --dir "/Users/pranjalmahna/Documents/Digital Job OS"
+                                                                                          
+  Work on a specific file:
+  python athenae.py "refactor the popup" --file "/Users/pranjalmahna/Documents/Digital Job
+   OS/jobos-extension-v2/popup.js"                                                        
+                                                                                          
+  With extra instructions:                                  
+  python athenae.py "add job application tracking" \                                      
+    --dir "/Users/pranjalmahna/Documents/Digital Job OS" \
+    --context "keep the Chrome extension manifest v3, no external dependencies"           
+                                                                               
+  When you run it, you'll see Athenae print every file it loaded before starting:         
+    Loading: Digital Job OS/  (15 files, 110 KB)                                          
+      ├── background.js  (351 lines)                                                      
+      ├── content.js  (251 lines)                                                         
+      ├── popup.html  (300 lines)                                                         
+      ├── manifest.json  (38 lines)
+      ...                                                                                 
+                                                            
+  Then Euclid will scope the existing architecture, Archimedes will modify (not rewrite), 
+  and Diogenes will QA against the existing code structure.                               

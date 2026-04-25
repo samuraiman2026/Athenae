@@ -24,7 +24,7 @@ Agents are instantiated via the `SymposiumFactory`. Each agent is a blend of a C
 ## 4. State Management (`state.py`)
 The `AthenaeState` (Pydantic) is the single source of truth:
 - `messages`: Cumulative chat history between agents and the user.
-- `current_stage`: Current SDLC node (Research, Scope, Plan, Build, QA, Retro).
+- `current_stage`: Current SDLC node (Complexity, Research, Scope, Plan, Build, QA, Retro).
 - `stage_results`: JSON proofs of work for each stage.
 - `hashed_logs`: A list of SHA256 hashes pointing to the `athenae_codex.jsonl`.
 - `is_approved`: A binary flag set by Diogenes to unlock the `Retro` stage.
@@ -32,7 +32,7 @@ The `AthenaeState` (Pydantic) is the single source of truth:
 
 ## 5. Workflow Logic (`graph.py`)
 The system follows a **Spiral SDLC**:
-1. **Intake**: Plato performs Socratic questioning.
+1. **Strategic Assessment**: Plato performs a Complexity Analysis to route models (Flash vs Pro).
 2. **Analysis**: Aristotle researches feasibility; Euclid maps dependencies.
 3. **Execution**: Archimedes builds the micro-sprint.
 4. **Gatekeeping**: Diogenes performs adversarial testing.

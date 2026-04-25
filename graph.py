@@ -1,10 +1,15 @@
+import os
 from langchain_core.messages import AIMessage
 from langgraph.graph import StateGraph, END
 from state import AthenaeState, Stage, MAX_QA_ATTEMPTS
 from agents import SymposiumFactory
 from codex_handler import CodexHandler
 
-factory = SymposiumFactory()
+# Read models from env or use defaults
+FLASH_MODEL = os.getenv("ATHENAE_FLASH_MODEL", "gemini-flash-latest")
+PRO_MODEL   = os.getenv("ATHENAE_PRO_MODEL",   "gemini-pro-latest")
+
+factory = SymposiumFactory(flash_model=FLASH_MODEL, pro_model=PRO_MODEL)
 
 
 def _extract_last_output(state: AthenaeState) -> str:
@@ -40,11 +45,12 @@ def codex_commit_node(state: AthenaeState):
 
 
 _STAGE_AGENTS = {
+    "Complexity": "PLATO",
     "Research": "ARISTOTLE",
     "Scope":    "EUCLID",
     "Plan":     "PLATO",
     "Build":    "ARCHIMEDES",
-    "QA":       "DIOGENES",
+    "QA":     "DIOGENES",
     "Retro":    "PLATO",
     "Agora":    "PLATO",
 }
@@ -61,6 +67,7 @@ def transition_gate(state: AthenaeState) -> str:
         return "Build"
 
     route = {
+        Stage.COMPLEXITY: "Research",
         Stage.RESEARCH: "Scope",
         Stage.SCOPE:    "Plan",
         Stage.PLAN:     "Build",
@@ -75,6 +82,7 @@ def transition_gate(state: AthenaeState) -> str:
 
 workflow = StateGraph(AthenaeState)
 
+workflow.add_node("Complexity",   factory.get_complexity_analyzer())
 workflow.add_node("Research",     factory.get_aristotle())
 workflow.add_node("Scope",        factory.get_euclid())
 workflow.add_node("Plan",         factory.get_plato(Stage.PLAN))
@@ -84,15 +92,16 @@ workflow.add_node("Retro",        factory.get_plato(Stage.RETRO))
 workflow.add_node("Agora",        factory.get_agora_pivot())
 workflow.add_node("Codex_Commit", codex_commit_node)
 
-workflow.set_entry_point("Research")
+workflow.set_entry_point("Complexity")
 
-for node in ["Research", "Scope", "Plan", "Build", "QA", "Retro", "Agora"]:
+for node in ["Complexity", "Research", "Scope", "Plan", "Build", "QA", "Retro", "Agora"]:
     workflow.add_edge(node, "Codex_Commit")
 
 workflow.add_conditional_edges(
     "Codex_Commit",
     transition_gate,
     {
+        "Research": "Research",
         "Scope":  "Scope",
         "Plan":   "Plan",
         "Build":  "Build",

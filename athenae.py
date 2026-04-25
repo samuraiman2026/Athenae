@@ -37,6 +37,7 @@ PORT = 8765
 W    = 56
 
 AGENT_LABELS = {
+    "Complexity": "PLATO       Analyze ",
     "Research": "ARISTOTLE   Research",
     "Scope":    "EUCLID      Scope   ",
     "Plan":     "PLATO       Plan    ",
@@ -46,7 +47,7 @@ AGENT_LABELS = {
     "Agora":    "PLATO       Pivot   ",
 }
 
-STAGE_ORDER = ["Research", "Scope", "Plan", "Build", "QA", "Retro"]
+STAGE_ORDER = ["Complexity", "Research", "Scope", "Plan", "Build", "QA", "Retro"]
 
 # Files to read when scanning a directory
 _CODE_EXTS = {
@@ -279,12 +280,29 @@ def _render(ev):
 # ─── header ───────────────────────────────────────────────────────────────────
 
 def _header():
-    print()
-    print("  ┌──────────────────────────────────────┐")
-    print("  │   A T H E N A E                      │")
-    print("  │   The Vibe Coder's Symposium          │")
-    print("  └──────────────────────────────────────┘")
-    print()
+    G = "\033[32m"
+    R = "\033[31m"
+    W = "\033[37m"
+    Z = "\033[0m"
+    
+    banner = f"""
+{G} ____________________________________________________________
+ /   ______________________________________________________   \\
+|   |                                                      |   |
+|   |{R}               🏛️   A T H E N A E   🏛️                {G}|   |
+|   |{W}               The Vibe Coder's Symposium             {G}|   |
+|   |______________________________________________________|   |
+ \____________________________________________________________/
+    ||                                                    ||
+    ||{R}  Aristotle   {G}─────>{R}   Euclid   {G}─────>{R}   Archimedes   {G}||
+    ||{W}     (Res)             (Arch)             (Build)     {G}||
+    ||{G}       ^                                     │        ||
+    ||{G}       │             {R}[ PLATO ]{G}               v        ||
+    ||{R}     Retro    {G}<─────{R}  [ GATE ]  {G}<─────{R}   Diogenes     {G}||
+    ||{W}    (Assess)          (Admin)              (QA)       {G}||
+    ||____________________________________________________||
+{Z}"""
+    print(banner)
 
 
 # ─── argument parsing ─────────────────────────────────────────────────────────

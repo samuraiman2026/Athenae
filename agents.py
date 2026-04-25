@@ -47,12 +47,8 @@ def _extract_file_tree(code_context: str) -> str:
 
 # ─── context trimming ─────────────────────────────────────────────────────────
 
-def _trim_context(messages: Sequence[BaseMessage], keep_last: int = 4) -> List[BaseMessage]:
-    """Keeps the original task message + the most recent N messages.
-
-    Prevents token bloat as the pipeline grows. The stage_results handoff
-    carries structured summaries, so full history isn't needed.
-    """
+def _trim_context(messages: Sequence[BaseMessage], keep_last: int = 6) -> List[BaseMessage]:
+    """Keeps the original task message + the most recent N messages."""
     msgs = list(messages)
     if len(msgs) <= keep_last + 1:
         return msgs
@@ -62,27 +58,32 @@ def _trim_context(messages: Sequence[BaseMessage], keep_last: int = 4) -> List[B
 # ─── structured handoff ───────────────────────────────────────────────────────
 
 _STAGE_AGENTS = {
+    "Complexity": "PLATO",
     "Research": "ARISTOTLE",
     "Scope":    "EUCLID",
     "Plan":     "PLATO",
     "Build":    "ARCHIMEDES",
     "QA":       "DIOGENES",
+    "Retro":    "PLATO",
     "Agora":    "PLATO",
 }
 
 def _build_handoff(state: AthenaeState) -> Optional[SystemMessage]:
-    """Constructs a structured briefing of all previous stages for the next agent.
-
-    Each agent receives what previous agents actually found, not just raw message
-    history. Capped at 400 chars per stage to keep token usage low.
-    """
+    """Constructs a structured briefing of all previous stages for the next agent."""
     if not state.stage_results:
         return None
 
     lines = ["=== Symposium Progress So Far ==="]
     for stage, output in state.stage_results.items():
+        if stage == "complexity_score": continue # skip internal flags
         agent = _STAGE_AGENTS.get(stage, stage)
-        summary = (output[:400] + "...") if len(output) > 400 else output
+        
+        # Don't truncate Build so QA/Retro can see the code!
+        if stage == "Build":
+            summary = output
+        else:
+            summary = (output[:1500] + "...\n(truncated)") if len(output) > 1500 else output
+            
         lines.append(f"\n[{agent} — {stage}]\n{summary}")
 
     lines.append("\n=== Your turn follows. Build on the above. ===")
@@ -96,10 +97,60 @@ class QAAssessment(BaseModel):
     critique: List[str] = Field(description="Adversarial feedback points")
 
 
+class ComplexityAssessment(BaseModel):
+    is_complex: bool = Field(description="True if the task requires deep reasoning, multi-file changes, or architectural decisions")
+    reasoning: str = Field(description="Brief explanation of the complexity assessment")
+
+
 class SymposiumFactory:
-    def __init__(self, model_name: str = "gemini-1.5-pro"):
-        self.llm    = ChatGoogleGenerativeAI(model=model_name)
-        self.qa_llm = self.llm.with_structured_output(QAAssessment)
+    def __init__(self, flash_model: str = "gemini-flash-latest", pro_model: str = "gemini-pro-latest"):
+        self.llm_flash = ChatGoogleGenerativeAI(model=flash_model)
+        self.llm_pro   = ChatGoogleGenerativeAI(model=pro_model)
+        self.qa_llm    = self.llm_pro.with_structured_output(QAAssessment)
+        self.complexity_llm = self.llm_flash.with_structured_output(ComplexityAssessment)
+
+    def get_complexity_analyzer(self):
+        """Initial check to see if we need Pro for everything or just the heavy hitters."""
+        prompt = (
+            "You are PLATO's strategic advisor. Analyze the user's task and the existing code context. "
+            "Determine if this is a 'complex' task. "
+            "Complex tasks involve: new architecture, multi-file logic, security-critical changes, or vague requirements. "
+            "Simple tasks involve: documentation, single-file scripts, styling, or basic unit tests."
+        )
+
+        def node(state: AthenaeState):
+            task = state.messages[0].content if state.messages else ""
+            context_summary = state.code_context[:1000] if state.code_context else "No existing code."
+            
+            messages = [
+                SystemMessage(content=prompt),
+                HumanMessage(content=f"TASK: {task}\n\nCONTEXT: {context_summary}")
+            ]
+            
+            assessment = _invoke_with_retry(self.complexity_llm, messages)
+            
+            return {
+                "current_stage": Stage.COMPLEXITY,
+                "messages":      [AIMessage(content=f"Complexity Assessment: {'COMPLEX' if assessment.is_complex else 'SIMPLE'}\nReasoning: {assessment.reasoning}")],
+                "stage_results": {**state.stage_results, "complexity_score": assessment.is_complex}
+            }
+        return node
+
+    def _get_model(self, state: AthenaeState, stage: Stage):
+        """Selects the model based on task complexity and stage requirements."""
+        is_complex = state.stage_results.get("complexity_score", True)
+
+        # If it's a simple task, use Flash for everything except QA and Build
+        if not is_complex:
+            if stage in [Stage.QA, Stage.BUILD]:
+                return self.llm_pro
+            return self.llm_flash
+        
+        # If it's a complex task, use Pro for Plan, Build, and QA
+        if stage in [Stage.PLAN, Stage.BUILD, Stage.QA, Stage.AGORA]:
+            return self.llm_pro
+        
+        return self.llm_flash
 
     def get_aristotle(self):
         """Researcher — Mentor: Feynman"""
@@ -156,8 +207,16 @@ class SymposiumFactory:
             messages = [SystemMessage(content=prompt)]
             if handoff:
                 messages.append(handoff)
-            messages += trimmed
+            
+            # Flatten history into a single HumanMessage to avoid role-alternation bugs
+            history_parts = []
+            for m in trimmed:
+                role = "USER" if isinstance(m, HumanMessage) else "PREVIOUS AGENT"
+                history_parts.append(f"--- {role} ---\n{m.content}")
+            
+            messages.append(HumanMessage(content="\n\n".join(history_parts)))
 
+            # QA always uses the structured LLM (based on Pro)
             assessment = _invoke_with_retry(self.qa_llm, messages)
 
             critique_text = "\n".join(f"• {c}" for c in assessment.critique)
@@ -183,8 +242,17 @@ class SymposiumFactory:
 
         def node(state: AthenaeState):
             trimmed  = _trim_context(state.messages)
-            messages = [SystemMessage(content=prompt)] + trimmed
-            response = _invoke_with_retry(self.llm, messages)
+            messages = [SystemMessage(content=prompt)]
+            
+            history_parts = []
+            for m in trimmed:
+                role = "USER" if isinstance(m, HumanMessage) else "PREVIOUS AGENT"
+                history_parts.append(f"--- {role} ---\n{m.content}")
+            
+            messages.append(HumanMessage(content="\n\n".join(history_parts)))
+            
+            llm      = self._get_model(state, Stage.AGORA)
+            response = _invoke_with_retry(llm, messages)
             return {
                 "current_stage":  Stage.AGORA,
                 "pivot_requested": False,
@@ -204,8 +272,17 @@ class SymposiumFactory:
             if state.code_context and code_mode != "none":
                 section = state.code_context if code_mode == "full" else _extract_file_tree(state.code_context)
                 messages.append(SystemMessage(content=f"=== Code Context ===\n{section}"))
-            messages += trimmed
-            response = _invoke_with_retry(self.llm, messages)
+            
+            # Flatten history into a single HumanMessage to avoid role-alternation bugs
+            history_parts = []
+            for m in trimmed:
+                role = "USER" if isinstance(m, HumanMessage) else "PREVIOUS AGENT"
+                history_parts.append(f"--- {role} ---\n{m.content}")
+            
+            messages.append(HumanMessage(content="\n\n".join(history_parts)))
+            
+            llm = self._get_model(state, stage)
+            response = _invoke_with_retry(llm, messages)
             return {
                 "current_stage": stage,
                 "messages":      [response],
