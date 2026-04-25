@@ -1,0 +1,53 @@
+# DEV_CONTEXT: Athenae SDLC Framework
+
+## 1. Executive Summary
+**Athenae** is a modular, state-gated multi-agent SDLC (Software Development Life Cycle) orchestration system designed for "Vibe Coding"—a high-velocity, iterative development style that balances fluid creative pivots with rigorous engineering stability. The system uses a **Symposium of Agents**, each possessing specific cognitive biases and historical "Mentors," to automate the transition from abstract requirements to verified production code.
+
+## 2. System Architecture
+Athenae is built on a "State-Machine-as-a-Service" architecture:
+- **Orchestration Layer**: [LangGraph](https://github.com/langchain-ai/langgraph) manages the directed acyclic graph (DAG) and cyclic loops of the SDLC stages.
+- **Service Layer**: [FastAPI] provides the external interface for triggering builds, pivots, and state rollbacks.
+- **Intelligence Layer**: [LangChain + Google Gemini] powers the reasoning engine for the symposium.
+- **Persistence Layer (The Codex)**: An append-only JSONL system with SHA256 hashing for every state transition, enabling cryptographic auditability and "Time-Travel Recovery."
+
+## 3. The Athenae Symposium (Agent Personas)
+Agents are instantiated via the `SymposiumFactory`. Each agent is a blend of a Classical Greek identity (The Vibe) and a modern technical Mentor (The Logic):
+
+| Agent | Mentor | Cognitive Bias / Role |
+| :--- | :--- | :--- |
+| **PLATO** | Napoleon | **Orchestrator**: Strategic dominance, phalanx alignment, and "Socratic Intake" for requirements. Handles the **Agora** (Pivot Channel). |
+| **ARISTOTLE**| Feynman | **Researcher**: First-principles analysis. Empirical data extraction and feasibility validation. |
+| **EUCLID** | Torvalds | **Codebase Expert**: Structural integrity and logic mapping. Hostile toward technical debt and "crap" architecture. |
+| **ARCHIMEDES**| Carmack | **Builder**: High-performance execution. Focuses on micro-sprints, efficiency, and zero-bloat code. |
+| **DIOGENES** | Holmes | **QA Agent**: Adversarial truth-seeking. Operates as a strict binary gatekeeper for stage transitions. |
+
+## 4. State Management (`state.py`)
+The `AthenaeState` (Pydantic) is the single source of truth:
+- `messages`: Cumulative chat history between agents and the user.
+- `current_stage`: Current SDLC node (Research, Scope, Plan, Build, QA, Retro).
+- `stage_results`: JSON proofs of work for each stage.
+- `hashed_logs`: A list of SHA256 hashes pointing to the `athenae_codex.jsonl`.
+- `is_approved`: A binary flag set by Diogenes to unlock the `Retro` stage.
+- `pivot_requested`: A flag triggered by the **Agora** side-channel to force a re-evaluation of current strategy.
+
+## 5. Workflow Logic (`graph.py`)
+The system follows a **Spiral SDLC**:
+1. **Intake**: Plato performs Socratic questioning.
+2. **Analysis**: Aristotle researches feasibility; Euclid maps dependencies.
+3. **Execution**: Archimedes builds the micro-sprint.
+4. **Gatekeeping**: Diogenes performs adversarial testing.
+   - *Failure Path*: If `is_approved` is False, the state cycles back to `Build`.
+   - *Success Path*: Transition to `Retro` for final synthesis.
+5. **The Agora**: At any point, a user can inject a "Pivot Message" which reroutes the graph to Plato for strategic reorganization.
+
+## 6. The Codex & Recovery (`codex_handler.py`)
+- **Append-Only Logging**: Every node completion triggers a `Codex_Commit`.
+- **Hashed Integrity**: Each entry contains a hash of the previous state, creating a chain of project memory.
+- **Time-Travel Recovery**: The `/symposium/rollback` endpoint allows the system to instantly restore its Pydantic state to any historical hash, effectively "erasing" failed pivots or logic branches.
+
+## 7. Developer Guidelines for LLM Agents
+When modifying this codebase:
+- **Maintain Personas**: Ensure system prompts in `agents.py` maintain the Mentor/Greek identity balance.
+- **State Purity**: Never bypass the `AthenaeState` for agent communication; all data must flow through the Pydantic schema.
+- **QA Rigor**: The `transition_gate` in `graph.py` is sacrosanct. Diogenes is the only agent who can set `is_approved` to True.
+- **Modularity**: Keep the `CodexHandler` isolated from the LLM logic to ensure reliable persistence.
