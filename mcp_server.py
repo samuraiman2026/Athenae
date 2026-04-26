@@ -127,10 +127,29 @@ async def _run_pipeline(
 
     async for chunk in app_graph.astream(initial_state, config={"recursion_limit": 50}):
         for node_name, node_output in chunk.items():
+            if "current_stage" in node_output:
+                stage = str(node_output["current_stage"])
+                stages_done.append(stage)
+                # --- BROADCAST STAGE ---
+                try:
+                    state_file = os.path.join(os.path.dirname(__file__), ".athenae_state.json")
+                    with open(state_file, "w") as f:
+                        import json
+                        json.dump({"stage": stage, "session_id": session_id, "active": True}, f)
+                except:
+                    pass
+                # -----------------------
             if node_name == "Codex_Commit":
                 output_files.extend(node_output.get("output_files", []))
-            elif "current_stage" in node_output:
-                stages_done.append(str(node_output["current_stage"]))
+
+    # Clear state when done
+    try:
+        state_file = os.path.join(os.path.dirname(__file__), ".athenae_state.json")
+        with open(state_file, "w") as f:
+            import json
+            json.dump({"active": False}, f)
+    except:
+        pass
 
     codex.complete_session()
 
