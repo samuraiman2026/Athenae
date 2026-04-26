@@ -1,14 +1,24 @@
 # Athenae
 
-**Tell it what to build. Watch a team of AI specialists think it through.**
+**Tell it what to build. A team of AI specialists thinks it through, writes the code, and puts it in your project.**
 
-Athenae runs your idea through five AI agents before writing a single line of code. One researches whether your approach makes sense. One maps the architecture. One plans it. One builds it. One tries to break it — and sends it back to the builder if it succeeds.
-
-You describe the task. The Symposium handles the rest.
+You describe the task. Five agents handle it — one researches the approach, one maps the architecture, one plans it, one writes the code, one tries to break it. If the QA agent finds problems, the builder gets it back automatically. When it passes, you say yes and the files land in your project.
 
 ---
 
-## Get started
+## Two ways to use it
+
+| | Python CLI | MCP Server |
+|---|---|---|
+| **How you run it** | Terminal command | Inside Claude Code or Gemini CLI |
+| **Who drives it** | You, step by step | The AI assistant you're already talking to |
+| **Best for** | Running Athenae directly | Asking Claude/Gemini to use Athenae as a tool |
+
+---
+
+## Option 1 — Python CLI
+
+### Setup (once)
 
 ```bash
 git clone https://github.com/samuraiman2026/Athenae.git
@@ -16,218 +26,282 @@ cd Athenae
 python athenae.py
 ```
 
-That's it. On first run it will:
-- Install all dependencies automatically
-- Ask for your Gemini API key (free, takes 30 seconds — [get one here](https://aistudio.google.com/app/apikey))
-- Save it to `.env` so you're never asked again
-- Start the server and run your task
-
-After the first run, just do:
-
-```bash
-python athenae.py
-```
+On first run it installs dependencies, asks for your Gemini API key (free — [get one here](https://aistudio.google.com/app/apikey)), saves it, and starts. You're never asked again.
 
 ---
 
-## What it looks like
+### Run a task
 
-```
-  ┌──────────────────────────────────────┐
-  │   A T H E N A E                      │
-  │   The Vibe Coder's Symposium          │
-  └──────────────────────────────────────┘
-
-  What do you want to build?
-  > build a REST API for a todo app with user auth
-
-  Any extra context? (press enter to skip)
-  > use FastAPI and PostgreSQL
-
-  Starting the Symposium...
-  session: a3f9c12b
-
-  ┌─ ARISTOTLE   Research ──────────────────┐
-  │  First principles: this is a CRUD API   │
-  │  with JWT auth. Core complexity is the  │
-  │  token refresh cycle and session mgmt.  │
-  └──────────────────────────────────────────┘
-
-  ┌─ EUCLID      Scope ─────────────────────┐
-  │  Three modules: auth, todos, users.     │
-  │  Clean dependency graph. No circular    │
-  │  imports. PostgreSQL via SQLAlchemy.    │
-  └──────────────────────────────────────────┘
-
-  ┌─ PLATO       Plan ──────────────────────┐
-  │  Phase 1: JWT middleware. Phase 2:      │
-  │  user model + auth routes. Phase 3:     │
-  │  todo CRUD with ownership checks.       │
-  └──────────────────────────────────────────┘
-
-  ... and so on through Build, QA, Retro.
-```
-
----
-
-## Working with existing code
-
-Point Athenae at a file or folder and it reads the code before the Symposium starts. Every agent receives the full codebase as context — Euclid maps the existing structure, Archimedes modifies rather than rewrites.
-
-**Single file:**
+**No existing code — build something new:**
 ```bash
-python athenae.py "add input validation to all endpoints" --file ./api/routes.py
+python athenae.py "build a REST API for a todo app with user auth"
 ```
 
-**Entire project:**
+**With your existing project:**
 ```bash
-python athenae.py "add dark mode" --dir ./my-app
+python athenae.py "add rate limiting" --dir ./my-app
+```
+
+**With a single file:**
+```bash
+python athenae.py "add input validation" --file ./api/routes.py
 ```
 
 **With extra instructions:**
 ```bash
-python athenae.py "add rate limiting" --dir ./src --context "use Redis, keep existing middleware"
+python athenae.py "add dark mode" --dir ./my-app --context "use CSS variables, no JS"
 ```
 
-**Pointing to external projects:**
-If your code lives outside the Athenae folder, use absolute or relative paths:
-```bash
-python athenae.py "fix layout" --dir /Users/name/Documents/my-project
-```
-
-**Interactive** (no flags needed — it asks):
+**Interactive (no flags — it asks you everything):**
 ```bash
 python athenae.py
-# → What do you want to do?
-# → Existing code? Enter a file or folder path, or press enter to skip.
 ```
-
-What gets loaded from a directory:
-- All `.js .ts .py .go .rs .html .css .json .yaml .md` files
-- Skips `node_modules`, `.git`, `__pycache__`, `dist`, `build`, `icons`
-- Per-file cap: 30 KB — larger files are truncated with a notice
-- Total cap: 120 KB across all files
 
 ---
 
-## Model Configuration & Complexity
+### What you see
 
-Athenae uses a dynamic model routing system to balance speed and intelligence.
+```
+  session: a3f9c12b
 
-### Smart Complexity Analysis
-Every session begins with **Plato** analyzing your task and codebase. 
-- **Simple tasks** (docs, scripts, styling) use **Gemini 1.5 Flash** for speed.
-- **Complex tasks** (architecture, multi-file logic) automatically upgrade the Planning stage to **Gemini 1.5 Pro**.
-- **Build & QA** stages always use the **Pro** tier to ensure high-quality code and rigorous testing.
+  ┌─ ARISTOTLE   Research ──────────────────────────────┐
+  │  First principles: this is a CRUD API with JWT      │
+  │  auth. Core risk is the token refresh cycle.        │
+  └──────────────────────────────────────────────────────┘
 
-### Using Higher Models
-You can override the default models in your `.env` file to use experimental or higher-tier versions:
+  ┌─ EUCLID      Scope ─────────────────────────────────┐
+  │  Three modules: auth, todos, users. Clean           │
+  │  dependency graph. PostgreSQL via SQLAlchemy.       │
+  └──────────────────────────────────────────────────────┘
 
+  ┌─ PLATO       Plan ──────────────────────────────────┐
+  │  Phase 1: JWT middleware. Phase 2: user model.      │
+  │  Phase 3: todo CRUD with ownership checks.          │
+  └──────────────────────────────────────────────────────┘
+
+  ┌─ ARCHIMEDES  Build ─────────────────────────────────┐
+  │  ... writes the code ...                            │
+  └──────────────────────────────────────────────────────┘
+
+  ┌─ ARCHIMEDES  Files ─────────────────────────────────┐
+  │  output/a3f9c12b/auth/jwt.py                        │
+  │  output/a3f9c12b/routes/todos.py                    │
+  │  output/a3f9c12b/models/user.py                     │
+  └──────────────────────────────────────────────────────┘
+
+  ┌─ DIOGENES    QA ────────────────────────────────────┐
+  │  ✓  approved                                        │
+  └──────────────────────────────────────────────────────┘
+```
+
+---
+
+### Apply the generated files
+
+After the pipeline finishes, if you passed `--dir`, Athenae asks:
+
+```
+  Apply 3 generated file(s) to ./my-app/? [y/N]
+    auth/jwt.py
+    routes/todos.py
+    models/user.py
+
+  > y
+
+  Applied 3 file(s):
+    ✓  ./my-app/auth/jwt.py
+    ✓  ./my-app/routes/todos.py
+    ✓  ./my-app/models/user.py
+
+  Commit and push? [y/N]
+
+  > y
+
+  Committed and pushed.
+```
+
+Say `N` at either prompt to stop there — the files stay in `output/<session_id>/` for you to review first.
+
+---
+
+### Undo changes
+
+If you applied files and want to roll them back:
+
+```bash
+python athenae.py --rollback a3f9c12b --dir ./my-app
+```
+
+This runs `git restore` on the exact files that were written. Your project returns to how it was before.
+
+---
+
+### Resume a previous session
+
+If QA blocked and you want Archimedes to try again using the same Research/Scope/Plan context:
+
+```bash
+python athenae.py --resume a3f9c12b
+```
+
+It reuses all the thinking from the previous session and rebuilds from scratch.
+
+---
+
+### All flags
+
+```
+python athenae.py "task"          Run a task directly
+  --dir    PATH                   Existing project directory (reads all code files)
+  --file   PATH                   Single existing file
+  --context TEXT                  Extra instructions or constraints
+  --output PATH                   Where to write generated files (default: output/<session_id>/)
+  --resume SESSION_ID             Resume a previous session from the Build stage
+  --rollback SESSION_ID           Undo files from a session using git restore
+  --debug                         Verbose logging — shows retries, stage transitions, hashes
+```
+
+---
+
+## Option 2 — MCP Server
+
+This lets Claude Code or Gemini CLI call Athenae as a tool. Instead of running commands yourself, you just talk to your AI assistant and it drives Athenae for you.
+
+### Setup
+
+**Install the dependency (once):**
+```bash
+pip install mcp
+```
+
+**Register with Claude Code (once):**
+```bash
+claude mcp add athenae python3 /absolute/path/to/athenae/mcp_server.py
+```
+
+**Register with Gemini CLI** — add to `~/.gemini/settings.json`:
+```json
+{
+  "mcpServers": {
+    "athenae": {
+      "command": "python3",
+      "args": ["/absolute/path/to/athenae/mcp_server.py"]
+    }
+  }
+}
+```
+
+That's the only setup. No server to start, no port to remember.
+
+---
+
+### How to use it
+
+Once registered, just talk naturally inside Claude Code or Gemini CLI:
+
+**Run a task:**
+```
+> use athenae to add OAuth to my app at ./my-app
+```
+
+**Apply the generated files:**
+```
+> apply the athenae output from that session to ./my-app
+```
+
+**Check past sessions:**
+```
+> show me recent athenae sessions
+```
+
+**Roll back:**
+```
+> roll back the last athenae session in ./my-app
+```
+
+**Resume:**
+```
+> resume athenae session a3f9c12b — QA blocked last time, try again
+```
+
+The assistant calls the tools, shows you what happened, and asks before applying anything to your project.
+
+---
+
+### What tools are available
+
+| Tool | What it does |
+|---|---|
+| `run_symposium` | Runs the full pipeline (Complexity → Research → Scope → Plan → Build → QA → Retro) |
+| `apply_files` | Copies generated files into your project directory |
+| `get_sessions` | Lists recent sessions with their task and status |
+| `rollback` | Runs `git restore` on files from a session |
+| `resume` | Re-runs from Build using a previous session's context |
+
+---
+
+## The agents
+
+| Agent | Role | Inspired by |
+|---|---|---|
+| **Plato** | Complexity assessment, planning, retrospective | Napoleon — clear strategy |
+| **Aristotle** | Feasibility research | Feynman — first principles |
+| **Euclid** | Architecture and scope mapping | Torvalds — hostile to bad structure |
+| **Archimedes** | Code generation | Carmack — ship working code |
+| **Diogenes** | Adversarial QA | Holmes — finds the improbable bug |
+
+If Diogenes blocks the build, Archimedes gets it back automatically. After 3 failed QA cycles it advances to Retro regardless — the pipeline never hangs.
+
+---
+
+## The codex
+
+Every session writes a hashed, append-only log to `logs/<session_id>/codex.jsonl`. Each stage gets a SHA256 hash. You can replay any session, restore any state, or audit every decision the agents made.
+
+```bash
+# See all past sessions
+curl http://localhost:8765/symposium/sessions
+
+# See the full history for a session (every agent, every output)
+curl http://localhost:8765/symposium/codex/a3f9c12b
+
+# Restore state to a specific point
+curl -X POST http://localhost:8765/symposium/rollback \
+     -H "Content-Type: application/json" \
+     -d '{"session_id": "a3f9c12b", "target_hash": "the_hash_here"}'
+```
+
+---
+
+## Model configuration
+
+Athenae uses Gemini by default, with automatic model routing:
+- **Fast model** (Flash) — Complexity, Research, Scope
+- **Pro model** — Plan, Build, QA
+
+Override in `.env`:
 ```env
-# Speed tier (Analysis, Research, Scope)
 ATHENAE_FLASH_MODEL=gemini-2.0-flash-exp
-
-# Intelligence tier (Planning, Build, QA)
 ATHENAE_PRO_MODEL=gemini-1.5-pro-latest
 ```
 
-> **Note on Gemini Advanced Subscriptions:** Athenae uses the **Gemini API**, which is separate from the consumer "Gemini Advanced" chat subscription. By using the API, you get access to the same 1.5 Pro engine but with the benefit of Athenae's structured multi-agent workflow and larger code context windows.
+To switch to Claude (Anthropic API) instead of Gemini, see [`docs/switch-to-claude.md`](./docs/switch-to-claude.md).
 
 ---
 
-## Redirecting mid-run
-
-Changed your mind halfway through? Pass a pivot as the third argument:
-
-```bash
-python athenae.py "build a REST API" "use FastAPI" "actually make it GraphQL"
-```
-
-Or just type it in the interactive prompt. The agent team reorients and continues from the Build stage with the new direction.
-
----
-
-## Why not just use ChatGPT or Claude directly?
-
-A single AI skips steps it doesn't know to take — it guesses at the architecture, misses edge cases, and has no one checking its work. You end up going back and forth 15 times.
-
-Athenae forces structure before it builds:
-
-| Agent | Job | Personality |
-|---|---|---|
-| **Aristotle** | Feasibility research | Feynman — questions everything |
-| **Euclid** | Architecture mapping | Torvalds — hostile to bad structure |
-| **Plato** | Execution planning | Napoleon — grand alignment |
-| **Archimedes** | Code generation | Carmack — pure performance |
-| **Diogenes** | Adversarial QA | Holmes — finds the improbable bug |
-
-If Diogenes rejects the build, Archimedes gets it back automatically. After 3 failed cycles, the pipeline forces through to the Retro summary anyway — it never hangs forever.
-
----
-
-## API reference
-
-| Endpoint | Method | What it does |
-|---|---|---|
-| `/symposium/stream` | POST | Run a task, streams events as SSE |
-| `/symposium/sessions` | GET | List all past sessions, newest first |
-| `/symposium/codex/{session_id}` | GET | Full hashed stage history with agent output |
-| `/symposium/rollback` | POST | Restore state to a specific hash |
-
----
-
-## Rolling back to a previous state
-
-Every stage is logged with a SHA256 hash. If a direction went wrong:
-
-```bash
-# See all your past sessions
-curl http://localhost:8765/symposium/sessions
-
-# See the full history for a session
-curl http://localhost:8765/symposium/codex/{session_id}
-
-# Restore a specific state
-curl -X POST http://localhost:8765/symposium/rollback \
-     -H "Content-Type: application/json" \
-     -d '{"session_id": "abc123", "target_hash": "the_hash_here"}'
-```
-
----
-
-## Files
+## Project structure
 
 ```
-athenae.py       — start here (handles everything on first run)
-main.py          — FastAPI server + SSE streaming
-graph.py         — the state machine (LangGraph)
-agents.py        — the five agent personas
-state.py         — Pydantic state schema
-codex_handler.py — hashed append-only log per session
-logs/            — created at runtime, one folder per session
+athenae.py       CLI entry point — run this
+mcp_server.py    MCP server — registered with Claude Code / Gemini CLI
+main.py          FastAPI server + SSE streaming
+graph.py         LangGraph state machine
+agents.py        The five agent personas
+state.py         Pydantic state schema
+codex_handler.py Hashed append-only session log
+logs/            Created at runtime — one folder per session
+output/          Generated files — one folder per session
 ```
-
----
-
-## Debugging
-
-Add `--debug` to any run to enable verbose logging across all modules:
-
-```bash
-python athenae.py "build an auth system" --debug
-```
-
-This shows LLM call attempts and retry delays, stage transitions, codex commit hashes, and QA verdict details — useful when a run silently stops or you want to trace exactly which stage failed and why.
-
----
-
-## Error handling
-
-- **Rate limits / timeouts** — all LLM calls retry automatically up to 3 times (2s → 4s → 8s backoff). Retries are logged with the attempt number.
-- **QA parse failures** — if the structured QA verdict can't be parsed, the stage defaults to BLOCKED rather than crashing.
-- **Complexity parse failures** — defaults to COMPLEX so the task is never under-resourced.
-- **Disk errors** — codex write failures are logged and recorded as `"commit-failed"` without killing the pipeline.
-- **Ctrl-C** — exits cleanly with a one-line message instead of a stack trace.
 
 ---
 
@@ -237,14 +311,4 @@ This shows LLM call attempts and retry delays, stage transitions, codex commit h
 pytest tests/ -v
 ```
 
-45 tests covering: pipeline routing, retry logic, structured handoffs, context trimming, and the full codex session lifecycle. No API key required — all LLM calls are mocked.
-
----
-
-## Roadmap
-
-- **Now** — CLI + streaming API
-- **Next** — Rich terminal UI with live agent panels
-- **Later** — Web GUI "War Room" with real-time agent feed, codex timeline, and one-click rollback
-
-Full product plan: [VISION.md](./VISION.md)
+53 tests. No API key required — all LLM calls are mocked.
