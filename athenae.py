@@ -268,6 +268,61 @@ def _apply_files(output_dir, files, target_dir):
     return applied
 
 
+def _git_commit_push(target_dir, files, session_id):
+    """Stage the applied files, commit with the session task as message, and push."""
+    task = ""
+    meta_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "logs", session_id, "session.json")
+    if os.path.exists(meta_path):
+        try:
+            with open(meta_path) as f:
+                task = json.load(f).get("task", "")
+        except Exception:
+            pass
+    msg = f"Athenae: {task[:72]}" if task else f"Athenae session {session_id}"
+
+    abs_files = [os.path.join(target_dir, f) for f in files]
+    for step, cmd in [
+        ("git add",    ["git", "add"]    + abs_files),
+        ("git commit", ["git", "commit", "-m", msg]),
+        ("git push",   ["git", "push"]),
+    ]:
+        r = subprocess.run(cmd, cwd=target_dir, capture_output=True, text=True)
+        if r.returncode != 0:
+            print(f"  {step} failed: {r.stderr.strip()}\n")
+            return False
+    return True
+
+
+def _rollback(session_id, target_dir):
+    """Restore files from a session's output folder using git restore."""
+    out_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "output", session_id)
+    if not os.path.exists(out_dir):
+        print(f"\n  No output found for session {session_id}.\n")
+        sys.exit(1)
+
+    files = []
+    for root, _, fnames in os.walk(out_dir):
+        for fname in fnames:
+            files.append(os.path.relpath(os.path.join(root, fname), out_dir))
+
+    if not files:
+        print(f"\n  No files found in output/{session_id}/.\n")
+        sys.exit(1)
+
+    print(f"\n  Rolling back {len(files)} file(s) in {target_dir}/\n")
+    abs_files = [os.path.join(target_dir, f) for f in files]
+    r = subprocess.run(["git", "restore"] + abs_files, cwd=target_dir, capture_output=True, text=True)
+    if r.returncode == 0:
+        for f in files:
+            print(f"  ✓  {f}")
+        print()
+    else:
+        print(f"  git restore failed: {r.stderr.strip()}")
+        print(f"  Run manually in {target_dir}/:")
+        print(f"    git restore {' '.join(files)}\n")
+        sys.exit(1)
+
+
 def _render(ev):
     t = ev.get("event")
 
@@ -368,9 +423,10 @@ def _parse_args():
     p.add_argument("--file", "-f", metavar="PATH", default=None, help="Existing code file")
     p.add_argument("--context", "-c", metavar="TEXT", default="", help="Extra instructions")
     p.add_argument("--pivot",   "-p", metavar="MSG",        default="",   help="Pivot message")
-    p.add_argument("--resume", "-r",  metavar="SESSION_ID", default=None, help="Resume a previous session, replaying its context and starting fresh from Build")
-    p.add_argument("--output", "-o",  metavar="PATH",       default=None, help="Directory to write generated files into (default: output/<session_id>/)")
-    p.add_argument("--debug",         action="store_true",                 help="Enable verbose debug logging")
+    p.add_argument("--resume",   "-r", metavar="SESSION_ID", default=None, help="Resume a previous session, replaying its context and starting fresh from Build")
+    p.add_argument("--rollback",       metavar="SESSION_ID", default=None, help="Undo files applied from a session (uses git restore)")
+    p.add_argument("--output",   "-o", metavar="PATH",       default=None, help="Directory to write generated files into (default: output/<session_id>/)")
+    p.add_argument("--debug",          action="store_true",                 help="Enable verbose debug logging")
     return p.parse_args()
 
 
@@ -381,6 +437,12 @@ def main():
     _header()
 
     args = _parse_args()
+
+    # ── rollback: no server needed, exit after ──
+    if args.rollback:
+        target_dir = os.path.expanduser(os.path.abspath(args.dir)) if args.dir else os.getcwd()
+        _rollback(args.rollback, target_dir)
+        sys.exit(0)
 
     if args.debug:
         import logging
@@ -508,6 +570,20 @@ def main():
                 print()
             except Exception as e:
                 print(f"  Apply failed: {e}\n")
+                applied = []
+
+            if applied:
+                sid = result.get("session_id", "")
+                print(f"  Commit and push? [y/N]")
+                print(f"  (to undo later: python athenae.py --rollback {sid} --dir {target_dir})")
+                try:
+                    commit_answer = input("\n  > ").strip().lower()
+                except (EOFError, KeyboardInterrupt):
+                    commit_answer = ""
+                print()
+                if commit_answer == "y":
+                    if _git_commit_push(target_dir, applied, sid):
+                        print(f"  Committed and pushed.\n")
 
 
 if __name__ == "__main__":
