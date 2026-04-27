@@ -11,6 +11,8 @@ from codex_handler import CodexHandler
 import os
 from langchain_core.messages import HumanMessage, BaseMessage
 from dotenv import load_dotenv
+import subprocess
+import sys
 
 load_dotenv()
 
@@ -22,6 +24,25 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 app = FastAPI(title="Athenae: The Vibe Coder's War Room")
+
+
+def _ensure_live_view():
+    """Starts athenae_live.py if it is not already running."""
+    try:
+        # Simple check for the process name
+        output = subprocess.check_output(["pgrep", "-f", "athenae_live.py"]).decode()
+        if output.strip():
+            return # Already running
+    except subprocess.CalledProcessError:
+        pass # Not running
+
+    # Start it in the background
+    live_script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "athenae_live.py")
+    if os.path.exists(live_script):
+        subprocess.Popen([sys.executable, live_script], 
+                         stdout=subprocess.DEVNULL, 
+                         stderr=subprocess.DEVNULL,
+                         start_new_session=True)
 
 
 class SymposiumRequest(BaseModel):
@@ -64,6 +85,7 @@ async def stream_build(request: SymposiumRequest):
       error          — unhandled exception
     """
     session_id = request.session_id or uuid4().hex[:8]
+    _ensure_live_view()
 
     # ── resume: load previous session's stage outputs ──
     resume_stage_results: dict = {}

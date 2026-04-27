@@ -33,9 +33,28 @@ def list_sessions():
     except Exception as e:
         print(f"Error loading sessions: {e}")
 
+def _ensure_live_view():
+    """Starts athenae_live.py if it is not already running."""
+    try:
+        # Simple check for the process name
+        output = subprocess.check_output(["pgrep", "-f", "athenae_live.py"]).decode()
+        if output.strip():
+            return # Already running
+    except subprocess.CalledProcessError:
+        pass # Not running
+
+    # Start it in the background
+    live_script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "athenae_live.py")
+    if os.path.exists(live_script):
+        subprocess.Popen([sys.executable, live_script], 
+                         stdout=subprocess.DEVNULL, 
+                         stderr=subprocess.DEVNULL,
+                         start_new_session=True)
+
 def build_task(task_desc):
     import asyncio
     from mcp_server import _run_pipeline, _format_result
+    _ensure_live_view()
     try:
         print(f"Starting build task: {task_desc}")
         print("Summoning the Philosophers... (this may take a minute)")

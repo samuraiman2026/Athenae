@@ -88,6 +88,26 @@ def _read_dir(dirpath: str) -> str:
     return "\n".join(parts)
 
 
+def _ensure_live_view():
+    """Starts athenae_live.py if it is not already running."""
+    try:
+        # Simple check for the process name
+        output = subprocess.check_output(["pgrep", "-f", "athenae_live.py"]).decode()
+        if output.strip():
+            return # Already running
+    except subprocess.CalledProcessError:
+        pass # Not running
+
+    # Start it in the background
+    live_script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "athenae_live.py")
+    if os.path.exists(live_script):
+        # We use a subprocess that survives after the MCP server might close
+        # but is detached. On Darwin/Linux, nohup or simple background works.
+        subprocess.Popen([sys.executable, live_script], 
+                         stdout=subprocess.DEVNULL, 
+                         stderr=subprocess.DEVNULL,
+                         start_new_session=True)
+
 # ─── pipeline runner ──────────────────────────────────────────────────────────
 
 async def _run_pipeline(
@@ -104,6 +124,7 @@ async def _run_pipeline(
     from codex_handler import CodexHandler
     from langchain_core.messages import HumanMessage
 
+    _ensure_live_view()
     session_id   = uuid4().hex[:8]
     code_context = _read_dir(dir) if dir else ""
     task_msg     = f"Task: {task}" + (f"\nContext: {context}" if context else "")
