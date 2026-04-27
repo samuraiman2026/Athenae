@@ -18,7 +18,12 @@ To see the philosophers appear on-screen while they work, run:
 ```bash
 python3 athenae_live.py &
 ```
-It stays hidden until a task starts, then shows each agent's name, role, and real-time output. Press `Ctrl+C` to stop it later.
+The Live View features a **high-end aesthetic** designed for a professional feel:
+*   **Philosopher Profiles:** A dedicated left panel showcasing each agent with classic portrait art, bold typography, and their guiding philosophy.
+*   **Real-time Code Stream:** A monospaced Emerald-on-Ebony code view tracking the analysis and build progress.
+*   **Elegant Design:** Sophisticated color palette (Ancient Gold, Charcoal, Deep Ebony) and refined typography (Optima, Baskerville, Menlo).
+
+It stays hidden until a task starts. Press `Ctrl+C` to stop it later.
 
 ---
 
