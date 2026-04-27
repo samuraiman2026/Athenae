@@ -6,7 +6,7 @@
 
 ## 1. What Athenae Is
 
-Athenae is a multi-agent SDLC orchestration system built for **vibe coders** — people who move fast, trust AI, and want to describe a task in plain English and watch it get built. The system runs a "**Symposium**" of five AI agents through a structured pipeline (Research → Scope → Plan → Build → QA → Retro), with cryptographic state tracking and the ability to pivot or roll back at any point.
+Athenae is a multi-agent SDLC orchestration system built for **vibe coders** — people who move fast, trust AI, and want to describe a task in plain English and watch it get built. The system runs a "**Symposium**" of agents through a structured pipeline (Complexity → Research → Scope → Plan → Build → QA → Retro), with cryptographic state tracking and the ability to pivot or roll back at any point.
 
 **The core UX promise:** Type a task. Watch the agents think. Interrupt when needed. Ship.
 

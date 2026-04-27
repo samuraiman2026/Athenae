@@ -32,13 +32,14 @@ The `AthenaeState` (Pydantic) is the single source of truth:
 
 ## 5. Workflow Logic (`graph.py`)
 The system follows a **Spiral SDLC**:
-1. **Strategic Assessment**: Plato performs a Complexity Analysis to route models (Flash vs Pro).
+1. **Complexity Assessment**: A dedicated complexity analyzer sizes up the task and sets routing parameters.
 2. **Analysis**: Aristotle researches feasibility; Euclid maps dependencies.
-3. **Execution**: Archimedes builds the micro-sprint.
-4. **Gatekeeping**: Diogenes performs adversarial testing.
+3. **Planning**: Plato produces the architectural blueprint (`Plan` stage).
+4. **Execution**: Archimedes builds the micro-sprint.
+5. **Gatekeeping**: Diogenes performs adversarial testing.
    - *Failure Path*: If `is_approved` is False, the state cycles back to `Build`.
-   - *Success Path*: Transition to `Retro` for final synthesis.
-5. **The Agora**: At any point, a user can inject a "Pivot Message" which reroutes the graph to Plato for strategic reorganization.
+   - *Success Path*: Transition to `Retro` (also handled by Plato) for final synthesis.
+6. **The Agora**: At any point, a user can inject a "Pivot Message" which reroutes the graph to Plato for strategic reorganization.
 
 ## 6. The Codex & Recovery (`codex_handler.py`)
 - **Append-Only Logging**: Every node completion triggers a `Codex_Commit`.

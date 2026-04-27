@@ -80,9 +80,11 @@ You can also run Athenae without any AI tool, straight from your terminal:
 
 ```bash
 python3 ath.py build "A to-do app with add, remove, and list commands"
+python3 ath.py build --spec path/to/spec.md
 python3 ath.py list
-python3 ath.py undo <session_id>
 ```
+
+To undo changes, use the `rollback` command via Claude, or run `git restore` in your project directory.
 
 ---
 
