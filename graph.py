@@ -224,7 +224,8 @@ workflow.add_conditional_edges(
     }
 )
 
-# Checkpointing
+# Checkpointing — register state.Stage so the msgpack deserializer doesn't warn
 from langgraph.checkpoint.memory import MemorySaver
-memory = MemorySaver()
+from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
+memory = MemorySaver(serde=JsonPlusSerializer(allowed_msgpack_modules=[("state", "Stage")]))
 app_graph = workflow.compile(checkpointer=memory, interrupt_before=["Human_Gate"])

@@ -450,17 +450,22 @@ class SymposiumFactory:
                                 "token_usage":   new_usage
                             }
                     
-                    # If no QAAssessment but other tool calls (bash), we return them to the graph
+                    # If no QAAssessment but other tool calls (bash), we return them to the graph.
+                    # current_stage must be set so route_back_from_tools returns to QA, not Codex_Commit.
                     return {
-                        "messages":    [response],
-                        "token_usage": new_usage
+                        "current_stage": Stage.QA,
+                        "messages":      [response],
+                        "token_usage":   new_usage
                     }
-                
-                # If no tool calls, Diogenes hallucinated or forgot to use the tool. 
+
+                # If no tool calls, Diogenes hallucinated or forgot to use the tool.
+                # Increment qa_attempts so MAX_QA_ATTEMPTS guard can fire if this keeps happening.
                 logger.warning("QA agent returned no tool calls. Retrying with explicit prompt.")
                 return {
-                    "messages":    [response, HumanMessage(content="Please provide your final verdict using the QAAssessment tool.")],
-                    "token_usage": new_usage
+                    "current_stage": Stage.QA,
+                    "qa_attempts":   state.qa_attempts + 1,
+                    "messages":      [response, HumanMessage(content="Please provide your final verdict using the QAAssessment tool.")],
+                    "token_usage":   new_usage
                 }
 
             except Exception as e:

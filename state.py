@@ -1,7 +1,7 @@
 from enum import Enum
 from uuid import uuid4
 from typing import List, Dict, Any, Annotated, Sequence, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from langchain_core.messages import BaseMessage
 from langgraph.graph.message import add_messages
 
@@ -9,18 +9,34 @@ MAX_QA_ATTEMPTS = 3
 
 class Stage(str, Enum):
     COMPLEXITY = "Complexity"
-    RESEARCH = "Research"
-    SCOPE = "Scope"
-    PLAN = "Plan"
-    BUILD = "Build"
-    QA = "QA"
-    RETRO = "Retro"
-    AGORA = "Agora"
+    RESEARCH   = "Research"
+    SCOPE      = "Scope"
+    PLAN       = "Plan"
+    BUILD      = "Build"
+    QA         = "QA"
+    RETRO      = "Retro"
+    AGORA      = "Agora"
+
 
 class AthenaeState(BaseModel):
     session_id: str = Field(default_factory=lambda: uuid4().hex[:8])
     messages: Annotated[Sequence[BaseMessage], add_messages] = Field(default_factory=list)
     current_stage: Stage = Field(default=Stage.COMPLEXITY)
+
+    @field_validator("current_stage", mode="before")
+    @classmethod
+    def coerce_stage(cls, v):
+        if isinstance(v, Stage):
+            return v
+        if isinstance(v, str):
+            # Strip "Stage." prefix if present (e.g. "Stage.BUILD" → "BUILD")
+            val = v.split(".")[-1] if "." in v else v
+            # Try by value first ("Build"), then by name ("BUILD")
+            try:
+                return Stage(val)
+            except ValueError:
+                return Stage[val]
+        return v
     stage_results: Dict[str, Any] = Field(default_factory=dict)
     hashed_logs: List[str] = Field(default_factory=list)
     is_approved: bool = Field(default=False)

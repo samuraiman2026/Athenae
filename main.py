@@ -177,6 +177,7 @@ async def stream_build(request: SymposiumRequest):
                             "node":       node_name,
                             "session_id": session_id,
                         }
+                        stage = node_name  # fallback so stage_durations lookup never hits NameError
                         if "current_stage" in node_output:
                             stage_raw = node_output["current_stage"]
                             stage = stage_raw.split('.')[-1] if '.' in stage_raw else stage_raw
@@ -322,6 +323,7 @@ async def resume_symposium(request: ResumeRequest):
                             "node":       node_name,
                             "session_id": session_id,
                         }
+                        stage = node_name  # fallback so stage_durations lookup never hits NameError
                         if "current_stage" in node_output:
                             stage_raw = node_output["current_stage"]
                             stage = stage_raw.split('.')[-1] if '.' in stage_raw else stage_raw

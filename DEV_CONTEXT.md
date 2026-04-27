@@ -76,6 +76,8 @@ output_files:    List[str]       # files written by Pythagoras
 
 `Stage` enum values are exact strings (`"QA"`, `"Complexity"`, etc.) — do not `.capitalize()` them when writing to state files.
 
+A `field_validator` on `current_stage` (mode `"before"`) coerces any string LangGraph restores from a checkpoint back into a proper `Stage` enum. It handles three forms: `"Build"` (by value), `"BUILD"` (by name), and `"Stage.BUILD"` (prefixed). This is necessary because LangGraph's msgpack deserializer does not automatically reconstruct custom `str, Enum` types registered outside its serializer, causing `.value` calls to raise `AttributeError` and stall the graph.
+
 ---
 
 ## 5. Graph Logic (`graph.py`)
@@ -177,7 +179,7 @@ The live view polls `.athenae_state.json` every 500ms. State fields:
 
 | Bug | File | Fix |
 |---|---|---|
-| `"QA".capitalize()` → `"Qa"` broke QA stage display and routing | `main.py:152`, `mcp_server.py:155` | Removed `.capitalize()` — use raw stage value |
+| `"QA".capitalize()` → `"Qa"` broke QA stage display and routing | `main.py`, `mcp_server.py` | Removed `.capitalize()` — use raw stage value |
 | `fade_in` after-callbacks not cancelled on `hide()` — window reappeared after hiding | `athenae_live.py` | Track `_fade_job` ID, cancel in `hide()` |
 | `_stream_job` not cancelled on `hide()` | `athenae_live.py` | Cancel in `hide()`, reset to `None` |
 | `last_output` not reset on `hide()` — could suppress valid re-streams next session | `athenae_live.py` | Reset to `""` in `hide()` |
@@ -185,3 +187,7 @@ The live view polls `.athenae_state.json` every 500ms. State fields:
 | Pivot loop was infinite — `pivot_requested` never cleared | `agents.py` | Agora node sets `pivot_requested=False` |
 | QA retry had no exit — Build→QA loop was infinite | `graph.py` | `qa_attempts` counter, `MAX_QA_ATTEMPTS=3` |
 | No session isolation — all runs wrote to same JSONL | `codex_handler.py` | Session-scoped `logs/{session_id}/` directories |
+| LangGraph checkpoint deserialization restored `current_stage` as a plain `str` instead of `Stage` enum — any `.value` call raised `AttributeError` and stalled the graph | `state.py`, `graph.py` | `field_validator` coerces strings back to `Stage`; `JsonPlusSerializer(allowed_msgpack_modules=[("state", "Stage")])` eliminates the warning at source |
+| QA bash-tool path (`bash` calls but no `QAAssessment`) returned without `current_stage: Stage.QA` — `route_back_from_tools` saw `Stage.BUILD`, routed to `Codex_Commit`, committed a duplicate BUILD entry, and looped forever | `agents.py` | Added `"current_stage": Stage.QA` to that return dict |
+| QA no-tool-calls path (hallucinated verdict) returned without `current_stage` or `qa_attempts` increment — `MAX_QA_ATTEMPTS` guard never fired, Build↔QA loop was infinite | `agents.py` | Added `"current_stage": Stage.QA` and `"qa_attempts": state.qa_attempts + 1` |
+| `stage` variable used in `stage_durations.get(stage, 0)` but only assigned inside `if "current_stage" in node_output:` — `NameError` on any node emitting `stage_durations` without `current_stage` crashed the SSE generator | `main.py` (`event_stream` and `resume_stream`) | Initialize `stage = node_name` before the block as a safe fallback |
