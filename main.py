@@ -149,7 +149,7 @@ async def stream_build(request: SymposiumRequest):
                     }
                     if "current_stage" in node_output:
                         stage_raw = node_output["current_stage"]
-                        stage = stage_raw.split('.')[-1].capitalize() if '.' in stage_raw else stage_raw.capitalize()
+                        stage = stage_raw.split('.')[-1] if '.' in stage_raw else stage_raw
                         event["stage"] = stage_raw
 
                         # Update .athenae_state.json for Live view

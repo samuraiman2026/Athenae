@@ -1,56 +1,187 @@
 # DEV_CONTEXT: Athenae SDLC Framework
 
 ## 1. Executive Summary
-**Athenae** is a modular, state-gated multi-agent SDLC (Software Development Life Cycle) orchestration system designed for "Vibe Coding"—a high-velocity, iterative development style that balances fluid creative pivots with rigorous engineering stability. The system uses a **Symposium of Agents**, each possessing specific cognitive biases and historical "Mentors," to automate the transition from abstract requirements to verified production code.
+
+Athenae is a modular, state-gated multi-agent SDLC orchestration system for vibe coding — high-velocity iterative development where you describe a task in plain English and watch a council of AI agents work through it. The system uses a **Symposium of Agents**, each with a distinct Greek philosophical identity, to automate the full path from requirements to verified code.
+
+---
 
 ## 2. System Architecture
-Athenae is built on a "State-Machine-as-a-Service" architecture:
-- **Orchestration Layer**: [LangGraph](https://github.com/langchain-ai/langgraph) manages the directed acyclic graph (DAG) and cyclic loops of the SDLC stages.
-- **Service Layer**: [FastAPI] provides the external interface for triggering builds, pivots, and state rollbacks.
-- **Intelligence Layer**: [LangChain + Google Gemini] powers the reasoning engine for the symposium.
-- **Persistence Layer (The Codex)**: An append-only JSONL system with SHA256 hashing for every state transition, enabling cryptographic auditability and "Time-Travel Recovery."
 
-## 3. The Athenae Symposium (Agent Personas)
-Agents are instantiated via the `SymposiumFactory`. Each agent draws on a Greek philosophical tradition:
+```
+Entry points:
+  athenae.py        CLI — auto-starts FastAPI in background thread
+  mcp_server.py     MCP server — Claude Code / Claude Desktop tool host
+  main.py           FastAPI app — direct HTTP / SSE
 
-| Agent | Tradition | Cognitive Bias / Role |
-| :--- | :--- | :--- |
-| **ARISTOTLE** | — | **Complexity Analyzer**: Categorises the task, routes simple vs. complex work to the right models. |
-| **HERACLITUS** | Tradition of Thales | **Researcher**: First-principles analysis. Nothing is assumed static — investigates the current state of the code. |
-| **EUCLID** | Tradition of Archimedes | **Scope Expert**: Defines exact boundaries. Structural integrity mapping, hostile to imprecision. |
-| **PLATO** | Statecraft of Pericles | **Orchestrator**: Produces the execution blueprint (Plan), synthesises the final summary (Retro), and handles pivot rerouting (Agora). |
-| **PYTHAGORAS** | Craft of Ictinus | **Builder**: Constructs code with precision and proportion — zero-bloat, zero placeholders. |
-| **DIOGENES** | The Cynic school | **QA Gatekeeper**: Adversarial truth-seeking. Strict binary gate — approved or blocked, with specific critique. |
-| **EPICURUS** | — | **Retro Evaluator**: Assesses the final outcome, ensuring the result is coherent and satisfying. |
+FastAPI (port 8765)
+  └── LangGraph state machine
+        ├── Complexity  (Aristotle)
+        ├── Research    (Heraclitus)
+        ├── Scope       (Euclid)
+        ├── Plan        (Plato)
+        ├── Build       (Pythagoras)
+        ├── QA          (Diogenes)  ──[block]──► Build (max 3x)
+        ├── Retro       (Epicurus)
+        ├── Agora       (Plato, pivot) ──► Build
+        └── Codex_Commit (after every agent node)
+              │
+              ├── logs/{session_id}/codex.jsonl  (SHA256 append-only)
+              └── .athenae_state.json            ──► athenae_live.py
+```
+
+**Layers:**
+- **Orchestration**: LangGraph directed graph with conditional edges via `transition_gate`
+- **Service**: FastAPI with SSE streaming (`/symposium/stream`)
+- **Intelligence**: LangChain + Google Gemini (Flash for lightweight stages, Pro for Plan/Build/QA)
+- **Persistence (Codex)**: Append-only JSONL, SHA256-hashed entries per stage, enables time-travel rollback
+- **Live UI**: Tkinter desktop overlay (`athenae_live.py`), polled every 500ms from `.athenae_state.json`
+
+---
+
+## 3. The Agent Symposium
+
+| Agent | Stage | Model | Tradition | Cognitive Role |
+|---|---|---|---|---|
+| **ARISTOTLE** | Complexity | Flash | — | Sizes the task, routes flash vs pro, sets framing for all downstream agents |
+| **HERACLITUS** | Research | Flash | Thales | First-principles codebase analysis, nothing assumed static |
+| **EUCLID** | Scope | Flash | Archimedes | Exact boundary definition, hostile to imprecision |
+| **PLATO** | Plan / Retro / Agora | Pro | Pericles | Strategic blueprint (Plan), final synthesis (Retro), pivot handler (Agora) |
+| **PYTHAGORAS** | Build | Pro | Ictinus | Code construction with proportion — zero bloat, zero placeholders |
+| **DIOGENES** | QA | Pro | Cynic school | Adversarial binary gate — approved or blocked with specific line-level critique |
+| **EPICURUS** | Retro | Flash | — | Satisfaction-focused final evaluation |
+
+Agent personas are defined as system prompts in `agents.py`. They must stay in character and must not be neutralized into generic assistants.
+
+---
 
 ## 4. State Management (`state.py`)
-The `AthenaeState` (Pydantic) is the single source of truth:
-- `messages`: Cumulative chat history between agents and the user.
-- `current_stage`: Current SDLC node (Complexity, Research, Scope, Plan, Build, QA, Retro).
-- `stage_results`: JSON proofs of work for each stage.
-- `hashed_logs`: A list of SHA256 hashes pointing to the `athenae_codex.jsonl`.
-- `is_approved`: A binary flag set by Diogenes to unlock the `Retro` stage.
-- `pivot_requested`: A flag triggered by the **Agora** side-channel to force a re-evaluation of current strategy.
 
-## 5. Workflow Logic (`graph.py`)
-The system follows a **Spiral SDLC**:
-1. **Complexity Assessment**: A dedicated complexity analyzer sizes up the task and sets routing parameters.
-2. **Analysis**: Aristotle researches feasibility; Euclid maps dependencies.
-3. **Planning**: Plato produces the architectural blueprint (`Plan` stage).
-4. **Execution**: Pythagoras builds the micro-sprint.
-5. **Gatekeeping**: Diogenes performs adversarial testing.
-   - *Failure Path*: If `is_approved` is False, the state cycles back to `Build`.
-   - *Success Path*: Transition to `Retro` (also handled by Plato) for final synthesis.
-6. **The Agora**: At any point, a user can inject a "Pivot Message" which reroutes the graph to Plato for strategic reorganization.
+`AthenaeState` (Pydantic) is the single source of truth through the entire pipeline:
 
-## 6. The Codex & Recovery (`codex_handler.py`)
-- **Append-Only Logging**: Every node completion triggers a `Codex_Commit`.
-- **Hashed Integrity**: Each entry contains a hash of the previous state, creating a chain of project memory.
-- **Time-Travel Recovery**: The `/symposium/rollback` endpoint allows the system to instantly restore its Pydantic state to any historical hash, effectively "erasing" failed pivots or logic branches.
+```python
+session_id:      str             # 8-char hex, scopes all I/O
+messages:        Sequence[BaseMessage]  # add_messages accumulator
+current_stage:   Stage           # drives graph routing
+stage_results:   Dict[str, Any]  # final output per completed stage
+hashed_logs:     List[str]       # SHA256 chain via Codex
+is_approved:     bool            # set only by Diogenes
+pivot_requested: bool            # set by user, cleared by Agora node
+qa_attempts:     int             # incremented per QA block, max=3
+code_context:    str             # injected codebase snapshot
+start_stage:     Optional[str]   # for resume runs — skip codex writes before this
+output_dir:      Optional[str]   # target directory for file writes
+output_files:    List[str]       # files written by Pythagoras
+```
 
-## 7. Developer Guidelines for LLM Agents
-When modifying this codebase:
-- **Maintain Personas**: Ensure system prompts in `agents.py` maintain each agent's Greek philosophical identity and tradition.
-- **State Purity**: Never bypass the `AthenaeState` for agent communication; all data must flow through the Pydantic schema.
-- **QA Rigor**: The `transition_gate` in `graph.py` is sacrosanct. Diogenes is the only agent who can set `is_approved` to True.
-- **Modularity**: Keep the `CodexHandler` isolated from the LLM logic to ensure reliable persistence.
+`Stage` enum values are exact strings (`"QA"`, `"Complexity"`, etc.) — do not `.capitalize()` them when writing to state files.
+
+---
+
+## 5. Graph Logic (`graph.py`)
+
+**Entry point:** `Complexity`
+
+**After every agent node:** `Codex_Commit` runs, writes to JSONL, updates `stage_results`.
+
+**`transition_gate`** routes from `Codex_Commit` to next node:
+- `pivot_requested=True` → Agora
+- `Stage.QA` + `is_approved=False` + `qa_attempts < 3` → Build
+- `Stage.QA` + (`is_approved=True` or `qa_attempts >= 3`) → Retro
+- All others → sequential (Research → Scope → Plan → Build → QA → Retro → END)
+
+**Resume logic:** `start_stage` field causes `codex_commit_node` to skip disk writes for stages before the resume point, avoiding duplicate Codex entries on re-runs.
+
+**File writes:** `_write_build_files()` in `graph.py` parses Pythagoras output for `### \`filename\`` / ` ```code``` ` blocks and writes them to `output/{session_id}/`.
+
+---
+
+## 6. Agent Handoffs (`agents.py`)
+
+Each agent receives a `SystemMessage` briefing constructed by `_build_handoff()`:
+- All previous stage outputs from `stage_results`
+- Full code context (from `code_context` field)
+- Context trimming: only last 6 messages retained (`_trim_context`)
+
+This ensures agents build on each other's work rather than starting from scratch.
+
+**Retry logic:** `_invoke_with_retry()` wraps every LLM call — 3 attempts, backoff at 2s/4s/8s on rate-limit errors.
+
+---
+
+## 7. The Codex (`codex_handler.py`)
+
+- Location: `logs/{session_id}/codex.jsonl` + `logs/{session_id}/meta.json`
+- Each entry: `{hash, content: {stage, agent, output, is_approved, qa_attempts}}`
+- Hash is SHA256 of the payload — forms a chain
+- `rollback(target_hash)` replays Pydantic state to any point
+- `load_for_resume(session_id)` extracts `stage_results` and `hashed_logs` for resume
+
+---
+
+## 8. Live View (`athenae_live.py`)
+
+The live view polls `.athenae_state.json` every 500ms. State fields:
+
+```json
+{
+  "active":     true,
+  "stage":      "Build",
+  "session_id": "abc12345",
+  "speech":     "COMMENTARY text from state.py",
+  "output":     "full agent output text"
+}
+```
+
+**UI layout (left to right):**
+- Left panel (300px): portrait, philosopher name, role, guiding quote
+- Right panel: pipeline tracker (top) → active speaker output (middle, flexible) → Symposium Log (bottom, fixed 170px) → footer
+
+**Symposium Log:** Each completed stage archives as a card — colored accent strip, philosopher icon + name + role, ✓ DONE badge, cleaned output excerpt. Cards accumulate as the session progresses.
+
+**Per-philosopher colors** drive: pipeline highlight, portrait border glow, speaker label, log card accent strip.
+
+| Stage | Philosopher | Accent Color |
+|---|---|---|
+| Complexity | Aristotle | `#D4AF37` gold |
+| Research | Heraclitus | `#4A9EFF` blue |
+| Scope | Euclid | `#00CED1` teal |
+| Plan | Plato | `#A855F7` purple |
+| Build | Pythagoras | `#50FA7B` green |
+| QA | Diogenes | `#FF6B35` orange |
+| Retro | Epicurus | `#E85D75` rose |
+
+**Visual effects:** drifting starfield (140 dots, 50ms loop), CRT scanlines every 4px with `stipple="gray25"`, corner vignette, glitch flash on stage transition (6-step green flicker), blinking `█` cursor after stream completes.
+
+**Auto-start:** `main.py` and `mcp_server.py` both call `_ensure_live_view()` which launches `athenae_live.py` as a detached subprocess if not already running.
+
+---
+
+## 9. Developer Rules
+
+**State purity:** All agent communication flows through `AthenaeState`. No side channels.
+
+**QA gate is sacrosanct:** Only `get_diogenes()` in `agents.py` sets `is_approved`. The `transition_gate` in `graph.py` is the only routing logic.
+
+**Stage enum:** `Stage` values are strings (`"QA"`, `"Complexity"`, etc.). Never call `.capitalize()` when reading them from state — `"QA".capitalize()` becomes `"Qa"` which breaks routing and live view display.
+
+**Persona maintenance:** Agent system prompts must maintain Greek philosophical identity. Aristotle classifies, Diogenes is adversarial and cynical, Pythagoras is precise. Do not neutralize into generic assistants.
+
+**Codex commit must run before next stage:** The `Codex_Commit` node between every agent ensures state is persisted before the next agent picks up. Never bypass it.
+
+**Live view state file:** Written by `main.py` and `mcp_server.py` after each stage update. The `stage` field must use exact `Stage` enum values. Cleared to `{"active": false}` in the `finally` block.
+
+---
+
+## 10. Known Bugs Fixed
+
+| Bug | File | Fix |
+|---|---|---|
+| `"QA".capitalize()` → `"Qa"` broke QA stage display and routing | `main.py:152`, `mcp_server.py:155` | Removed `.capitalize()` — use raw stage value |
+| `fade_in` after-callbacks not cancelled on `hide()` — window reappeared after hiding | `athenae_live.py` | Track `_fade_job` ID, cancel in `hide()` |
+| `_stream_job` not cancelled on `hide()` | `athenae_live.py` | Cancel in `hide()`, reset to `None` |
+| `last_output` not reset on `hide()` — could suppress valid re-streams next session | `athenae_live.py` | Reset to `""` in `hide()` |
+| Graph routing looped back to Research on every transition | `graph.py` | Replaced `Next_Stage` node with direct conditional edges |
+| Pivot loop was infinite — `pivot_requested` never cleared | `agents.py` | Agora node sets `pivot_requested=False` |
+| QA retry had no exit — Build→QA loop was infinite | `graph.py` | `qa_attempts` counter, `MAX_QA_ATTEMPTS=3` |
+| No session isolation — all runs wrote to same JSONL | `codex_handler.py` | Session-scoped `logs/{session_id}/` directories |

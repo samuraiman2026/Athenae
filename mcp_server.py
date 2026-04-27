@@ -152,7 +152,7 @@ async def _run_pipeline(
             if "current_stage" in node_output:
                 # Clean the stage name (e.g. Stage.RESEARCH -> RESEARCH)
                 stage_raw = str(node_output["current_stage"])
-                stage = stage_raw.split('.')[-1].capitalize() if '.' in stage_raw else stage_raw.capitalize()
+                stage = stage_raw.split('.')[-1] if '.' in stage_raw else stage_raw
                 
                 print(f"Debug: Entering stage {stage}...")
                 stages_done.append(stage_raw)
