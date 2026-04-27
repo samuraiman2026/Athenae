@@ -1,64 +1,113 @@
 # 🏛️ Athenae: Your AI Software Symphony
 
-Welcome to **Athenae**, a system that turns your ideas into high-quality code using a "Symposium" of AI agents. Instead of just one AI trying to do everything, Athenae uses a team of specialized Greek Philosophers—each an expert in one part of the software process.
+Athenae turns your plain-English ideas into working code using a team of AI agents — each one specialising in a different part of the software process. Think of it as having a whole engineering team available on demand.
 
 ---
 
-## 🚀 Quick Start (Layman's Guide)
+## 🚀 Getting Started (2 Steps)
 
-If you've just downloaded Athenae, you only need to do two things to get started.
-
-### 1. One-Click Setup
-Open your terminal in this folder and run:
+### Step 1 — Run the Setup Script
+Open your terminal inside the Athenae folder and run:
 ```bash
 python3 setup_athenae.py
 ```
-This automatically connects Athenae to your favorite AI tools (**Gemini CLI**, **Claude Code**, and **Google Antigravity**) and installs the helper commands.
+This connects Athenae to all your AI tools automatically — **Claude Desktop**, **Claude Code**, **Gemini CLI**, and **Google Antigravity**.
 
-### 2. Start the "Live" Experience
-To see the philosophers appear on your screen while they work, run:
+### Step 2 — Start the Live View (Optional but Recommended)
+To see the philosophers appear on-screen while they work, run:
 ```bash
 python3 athenae_live.py &
 ```
-*(You can keep this running in the background. It will only show up when an agent is actually working. You'll see their real-time output stream directly under their portraits!)*
+It stays hidden until a task starts, then shows each agent's name, role, and real-time output. Press `Ctrl+C` to stop it later.
 
 ---
 
-## 🛠️ How to Use It
+## 🖥️ Using Athenae in Claude Desktop (the App)
 
-Once you're set up, you can talk to your AI agents (Gemini, Claude, or Antigravity) and give them "Athenae" commands.
+This is the easiest way to use Athenae — just open Claude and talk to it naturally.
 
-### Inside Gemini or Claude:
-*   **"Athenae, build [my idea]"**: Starts the full pipeline. You'll see the philosophers cycle through their roles in the **Symposium**.
-*   **"Athenae, list"**: Shows you all your previous coding sessions and their status.
-*   **"Athenae, apply [id]"**: Once you're happy with what the agents built, this command moves the code into your actual project folder.
+### First Time Setup
+After running `setup_athenae.py`, **restart Claude Desktop completely** (quit and reopen). Claude will then have Athenae's tools loaded and ready.
 
-### From your Terminal:
-We've created a simple shortcut called `ath`. You can use it anytime:
-*   `./ath.py list` — See what your agents have been up to.
-*   `./ath.py build "My project idea"` — Start a new build immediately.
+> **How to check it worked:** In a Claude Desktop chat, type: *"What Athenae tools do you have?"* — Claude should list `run_symposium`, `apply_files`, `get_sessions`, `rollback`, and `resume`.
+
+### What to Say
+
+**To build something new:**
+> *"Use Athenae to build me a login page with email and password fields."*
+> *"Athenae, create a Python script that reads a CSV and outputs a summary."*
+
+Claude will run the full multi-agent pipeline and tell you where the files were saved (e.g. `output/abc12345/`).
+
+**To apply the generated files to your project:**
+> *"Apply the files from session abc12345 to my project at ~/Documents/MyApp."*
+
+This copies the generated code directly into your project folder.
+
+**To see your past sessions:**
+> *"Show me my recent Athenae sessions."*
+
+**To undo the last changes:**
+> *"Roll back session abc12345 in ~/Documents/MyApp."*
+
+*(Your project folder must be a git repo for rollback to work.)*
+
+**To retry a failed build:**
+> *"Resume session abc12345 — the QA stage failed last time."*
 
 ---
 
-## 🏛️ Meet the Orchestrators
+## 💻 Using Athenae in Claude Code (the Terminal Tool)
 
-When you start a task, you'll see these philosophers appear on your screen:
+Claude Code works the same way — just type your request in the terminal chat window. Claude Code has Athenae's tools available and will use them when you ask.
 
-1.  **Aristotle (Complexity)**: First, he analyzes your request to see how difficult it is.
-2.  **Thales (Research)**: He hunts through your existing code to understand how things work.
-3.  **Parmenides (Scope)**: He draws the boundaries—deciding exactly what needs to be changed.
-4.  **Plato (Plan)**: He creates the "Ideal Form" (the blueprint) for the code.
-5.  **Archimedes (Build)**: The engineer who actually writes the code blocks.
-6.  **Socrates (QA)**: The "Gadfly" who tests the code and asks, "Are you sure this works?"
-7.  **Epicurus (Retro)**: He summarizes the final results and ensures everything is perfect.
+```
+> Athenae, build a REST API with two endpoints: GET /users and POST /users
+> Apply the output from the last session to ./my-project
+> Show me all my Athenae sessions
+```
 
 ---
 
-## 🆘 Troubleshooting & Rollback
+## 🖥️ Using Athenae from the Terminal Directly
 
-**"I don't like what it built!"**
-No problem. Since Athenae uses Git, you can undo any changes easily:
-`./ath.py undo [session_id]`
+You can also run Athenae without any AI tool, straight from your terminal:
 
-**"The UI isn't showing up."**
-Make sure you have `athenae_live.py` running in a separate terminal window. It stays hidden until an agent starts a task.
+```bash
+python3 ath.py build "A to-do app with add, remove, and list commands"
+python3 ath.py list
+python3 ath.py undo <session_id>
+```
+
+---
+
+## 🏛️ Meet the Agents
+
+Each time you run a task, seven specialists work in sequence:
+
+| Agent | Role |
+|---|---|
+| **Aristotle** (Complexity) | Sizes up your request — simple fix or big build? |
+| **Thales** (Research) | Reads your existing codebase to understand the context |
+| **Parmenides** (Scope) | Decides exactly what needs to change and what to leave alone |
+| **Plato** (Plan) | Writes the blueprint — the full plan before any code is touched |
+| **Archimedes** (Build) | Writes the actual code |
+| **Socrates** (QA) | Reviews and stress-tests the output |
+| **Epicurus** (Retro) | Summarises what was built and checks everything is coherent |
+
+---
+
+## 🆘 Troubleshooting
+
+**Claude Desktop doesn't see Athenae tools after setup.**
+Make sure you fully quit and restarted Claude Desktop (not just closed the window). Then try asking: *"What tools do you have?"*
+
+**The live view isn't showing up.**
+Run `python3 athenae_live.py` in a separate terminal window. It only appears when an agent is actively working on a task.
+
+**Rollback says "not a git repo".**
+Your project folder needs to be initialised with git. Run `git init` inside it, then try again.
+
+**A build failed mid-way.**
+Use the `resume` command — it replays the Research/Scope/Plan context and tries the Build stage again without starting from scratch.
+> *"Resume session abc12345"*
