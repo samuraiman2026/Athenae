@@ -16,14 +16,14 @@ Athenae is a multi-agent SDLC orchestration system built for **vibe coders** —
 
 The Symposium is the heart of Athenae. When you start a task, you're not just talking to a chatbot; you're convening a council of experts.
 
-| Agent | Role | Mentor | Stage |
+| Agent | Role | Tradition | Stage |
 |---|---|---|---|
 | **ARISTOTLE** | Complexity Analyzer | — | Complexity |
-| **HERACLITUS** | Researcher | Feynman | Research |
-| **EUCLID** | Scope Expert | Torvalds | Scope |
-| **PLATO** | Orchestrator | Napoleon | Plan, Retro, Agora |
-| **PYTHAGORAS** | Builder | Carmack | Build |
-| **DIOGENES** | QA Gatekeeper | Holmes | QA |
+| **HERACLITUS** | Researcher | Thales | Research |
+| **EUCLID** | Scope Expert | Archimedes | Scope |
+| **PLATO** | Orchestrator | Pericles | Plan, Retro, Agora |
+| **PYTHAGORAS** | Builder | Ictinus | Build |
+| **DIOGENES** | QA Gatekeeper | Cynic school | QA |
 | **EPICURUS** | Retro Evaluator | — | Retro |
 
 ---
@@ -223,7 +223,7 @@ Three fixed zones. Agent output builds downward like a chat thread — familiar,
 │                                                         │
 │  ┌─ PLATO · Plan · thinking... ──────────────────────┐  │
 │  │  "Campaign structure: Phase 1 begins with the     │  │
-│  │  JWT middleware layer. Napoleon's rule: secure    │  │
+│  │  JWT middleware layer. Pericles' rule: secure     │  │
 │  │  the supply lines before the advance..."  █       │  │
 │  └───────────────────────────────────────────────────┘  │
 │                                                         │

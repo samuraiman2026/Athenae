@@ -11,16 +11,16 @@ Athenae is built on a "State-Machine-as-a-Service" architecture:
 - **Persistence Layer (The Codex)**: An append-only JSONL system with SHA256 hashing for every state transition, enabling cryptographic auditability and "Time-Travel Recovery."
 
 ## 3. The Athenae Symposium (Agent Personas)
-Agents are instantiated via the `SymposiumFactory`. Each agent is a blend of a Classical Greek identity (The Vibe) and a modern technical Mentor (The Logic):
+Agents are instantiated via the `SymposiumFactory`. Each agent draws on a Greek philosophical tradition:
 
-| Agent | Mentor | Cognitive Bias / Role |
+| Agent | Tradition | Cognitive Bias / Role |
 | :--- | :--- | :--- |
 | **ARISTOTLE** | — | **Complexity Analyzer**: Categorises the task, routes simple vs. complex work to the right models. |
-| **HERACLITUS** | Feynman | **Researcher**: First-principles analysis. Nothing is assumed static — investigates the current state of the code. |
-| **EUCLID** | Torvalds | **Scope Expert**: Defines exact boundaries. Structural integrity mapping, hostile to technical debt. |
-| **PLATO** | Napoleon | **Orchestrator**: Produces the execution blueprint (Plan), synthesises the final summary (Retro), and handles pivot rerouting (Agora). |
-| **PYTHAGORAS** | Carmack | **Builder**: High-performance execution. Constructs code in micro-sprints, zero-bloat, zero placeholders. |
-| **DIOGENES** | Holmes | **QA Gatekeeper**: Adversarial truth-seeking. Strict binary gate — approved or blocked, with specific critique. |
+| **HERACLITUS** | Tradition of Thales | **Researcher**: First-principles analysis. Nothing is assumed static — investigates the current state of the code. |
+| **EUCLID** | Tradition of Archimedes | **Scope Expert**: Defines exact boundaries. Structural integrity mapping, hostile to imprecision. |
+| **PLATO** | Statecraft of Pericles | **Orchestrator**: Produces the execution blueprint (Plan), synthesises the final summary (Retro), and handles pivot rerouting (Agora). |
+| **PYTHAGORAS** | Craft of Ictinus | **Builder**: Constructs code with precision and proportion — zero-bloat, zero placeholders. |
+| **DIOGENES** | The Cynic school | **QA Gatekeeper**: Adversarial truth-seeking. Strict binary gate — approved or blocked, with specific critique. |
 | **EPICURUS** | — | **Retro Evaluator**: Assesses the final outcome, ensuring the result is coherent and satisfying. |
 
 ## 4. State Management (`state.py`)
@@ -50,7 +50,7 @@ The system follows a **Spiral SDLC**:
 
 ## 7. Developer Guidelines for LLM Agents
 When modifying this codebase:
-- **Maintain Personas**: Ensure system prompts in `agents.py` maintain the Mentor/Greek identity balance.
+- **Maintain Personas**: Ensure system prompts in `agents.py` maintain each agent's Greek philosophical identity and tradition.
 - **State Purity**: Never bypass the `AthenaeState` for agent communication; all data must flow through the Pydantic schema.
 - **QA Rigor**: The `transition_gate` in `graph.py` is sacrosanct. Diogenes is the only agent who can set `is_approved` to True.
 - **Modularity**: Keep the `CodexHandler` isolated from the LLM logic to ensure reliable persistence.

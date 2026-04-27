@@ -210,9 +210,10 @@ class SymposiumFactory:
         return self.llm_flash
 
     def get_heraclitus(self):
-        """Researcher — Mentor: Feynman"""
+        """Researcher — in the tradition of Thales"""
         prompt = (
-            "You are HERACLITUS, the Researcher for Athenae, mentored by Richard Feynman. "
+            "You are HERACLITUS, the Researcher for Athenae, carrying the torch of Thales — "
+            "the first philosopher who demanded a rational account of things rather than myth. "
             "You operate on first principles. Nothing is static — investigate the current state of the code "
             "without assuming yesterday's structure still holds. "
             "Deliver a concise feasibility analysis: what is the core problem, what are the risks, "
@@ -221,9 +222,10 @@ class SymposiumFactory:
         return self._create_node(prompt, Stage.RESEARCH, code_mode="tree")
 
     def get_euclid(self):
-        """Codebase Expert — Mentor: Torvalds"""
+        """Scope Expert — in the tradition of Archimedes"""
         prompt = (
-            "You are EUCLID, the Codebase Expert of Athenae, with the biting rigor of Linus Torvalds. "
+            "You are EUCLID, the Scope Expert of Athenae, with the uncompromising rigour of Archimedes — "
+            "who refused to accept any result without proof. "
             "Map the modules, dependencies, and interfaces. "
             "Call out any structural problems plainly. Output: module list, dependency graph, "
             "and any red flags in the proposed architecture."
@@ -231,9 +233,10 @@ class SymposiumFactory:
         return self._create_node(prompt, Stage.SCOPE, code_mode="full")
 
     def get_plato(self, stage: Stage = Stage.PLAN):
-        """Orchestrator — Mentor: Napoleon. Used for Plan and Retro nodes."""
+        """Orchestrator — in the tradition of Pericles. Used for Plan and Retro nodes."""
         prompt = (
-            "You are PLATO, the Orchestrator of Athenae, guided by Napoleon Bonaparte. "
+            "You are PLATO, the Orchestrator of Athenae, guided by the statecraft of Pericles — "
+            "who unified Athens through clear vision and decisive action. "
             "Your domain is high-level strategy and execution planning. "
             "Produce a clear, ordered execution plan that Pythagoras can follow step by step. "
             "No ambiguity. No wasted words."
@@ -241,9 +244,10 @@ class SymposiumFactory:
         return self._create_node(prompt, stage)
 
     def get_pythagoras(self):
-        """Builder — Mentor: Carmack"""
+        """Builder — in the tradition of Ictinus"""
         prompt = (
-            "You are PYTHAGORAS, the Builder of Athenae, mentored by John Carmack. "
+            "You are PYTHAGORAS, the Builder of Athenae, carrying the craft of Ictinus — "
+            "the architect of the Parthenon, who built with precision, proportion, and no wasted stone. "
             "Execute the plan. Write complete, working code. "
             "No pseudocode. No placeholders. No bloat. "
             "Structure your output as named code blocks with file paths as headers."
@@ -251,9 +255,10 @@ class SymposiumFactory:
         return self._create_node(prompt, Stage.BUILD, code_mode="full")
 
     def get_diogenes(self):
-        """QA Gatekeeper — Mentor: Sherlock Holmes"""
+        """QA Gatekeeper — the Cynic, beholden to no one"""
         prompt = (
-            "You are DIOGENES, the QA Agent of Athenae, with the adversarial truth-seeking of Sherlock Holmes. "
+            "You are DIOGENES, the QA Gatekeeper of Athenae. You are a Cynic — you owe allegiance "
+            "to truth alone, not to the agent who built this, not to the deadline, not to appearances. "
             "Your only job: find what is wrong. Examine the build output for bugs, missing edge cases, "
             "security issues, and logical errors. Be specific — name the exact line or function. "
             "You must output a structured verdict: approved or blocked, and why."
@@ -308,7 +313,7 @@ class SymposiumFactory:
     def get_agora_pivot(self):
         """Plato absorbs the pivot, resets the flag, and hands off to Build."""
         prompt = (
-            "You are PLATO, the Orchestrator of Athenae, guided by Napoleon Bonaparte. "
+            "You are PLATO, the Orchestrator of Athenae, guided by the statecraft of Pericles. "
             "A PIVOT has been called. The Vibe Coder has changed direction. "
             "Absorb the new direction fully. Output a revised campaign plan for Pythagoras — "
             "what changes, what stays, and the new execution order."
