@@ -21,9 +21,9 @@ class AthenaeLive:
     def __init__(self):
         self.root = tk.Tk()
         self.root.title("Athenae Live")
-        self.root.overrideredirect(True) # borderless
+        # Removed overrideredirect(True) to allow standard window controls
         self.root.attributes("-topmost", True)
-        self.root.attributes("-alpha", 0.0) # start transparent
+        self.root.attributes("-alpha", 1.0) # Start fully visible
         
         # Position at bottom right - wider for speech
         screen_width = self.root.winfo_screenwidth()
@@ -158,12 +158,14 @@ class AthenaeLive:
         self.fade_in()
 
     def fade_in(self):
+        self.root.deiconify()
         alpha = self.root.attributes("-alpha")
-        if alpha < 0.9:
+        if alpha < 1.0:
             self.root.attributes("-alpha", alpha + 0.1)
             self.root.after(30, self.fade_in)
 
     def hide(self):
+        self.root.withdraw()
         self.root.attributes("-alpha", 0.0)
         self.last_stage = None
 
