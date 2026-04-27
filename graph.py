@@ -29,11 +29,11 @@ def _extract_last_output(state: AthenaeState) -> str:
 
 
 _STAGE_AGENTS = {
-    "Complexity": "PLATO",
-    "Research":   "ARISTOTLE",
+    "Complexity": "ARISTOTLE",
+    "Research":   "HERACLITUS",
     "Scope":      "EUCLID",
     "Plan":       "PLATO",
-    "Build":      "ARCHIMEDES",
+    "Build":      "PYTHAGORAS",
     "QA":         "DIOGENES",
     "Retro":      "PLATO",
     "Agora":      "PLATO",
@@ -49,7 +49,7 @@ _CODE_BLOCK_RE = re.compile(
 
 
 def _write_build_files(output: str, output_dir: str) -> list:
-    """Parse Archimedes' named code blocks and write them to output_dir."""
+    """Parse Pythagoras' named code blocks and write them to output_dir."""
     written = []
     for path, content in _CODE_BLOCK_RE.findall(output):
         full = os.path.join(output_dir, path)
@@ -144,10 +144,10 @@ def transition_gate(state: AthenaeState) -> str:
 workflow = StateGraph(AthenaeState)
 
 workflow.add_node("Complexity",   factory.get_complexity_analyzer())
-workflow.add_node("Research",     factory.get_aristotle())
+workflow.add_node("Research",     factory.get_heraclitus())
 workflow.add_node("Scope",        factory.get_euclid())
 workflow.add_node("Plan",         factory.get_plato(Stage.PLAN))
-workflow.add_node("Build",        factory.get_archimedes())
+workflow.add_node("Build",        factory.get_pythagoras())
 workflow.add_node("QA",           factory.get_diogenes())
 workflow.add_node("Retro",        factory.get_plato(Stage.RETRO))
 workflow.add_node("Agora",        factory.get_agora_pivot())

@@ -19,13 +19,13 @@ COLORS = {
 
 # philosopher mapping with quotes and metadata
 ORCHESTRATORS = {
-    "Complexity": {"name": "Aristotle", "role": "The Classifier", "icon": "🧐", "quote": "Logic is the beginning of wisdom, not the end."},
-    "Research":   {"name": "Thales",    "role": "The Investigator", "icon": "🔍", "quote": "Searching the depths of the existing code to find its origin."},
-    "Scope":      {"name": "Parmenides","role": "The Boundary Maker", "icon": "🏛️", "quote": "The only thing that exists is being itself."},
-    "Plan":       {"name": "Plato",     "role": "The Architect", "icon": "📐", "quote": "The beginning is the most important part of the work."},
-    "Build":      {"name": "Archimedes","role": "The Engineer", "icon": "⚙️", "quote": "Give me a place to stand, and I will move the earth."},
-    "QA":         {"name": "Socrates",  "role": "The Questioner", "icon": "🐝", "quote": "The unexamined code is not worth running."},
-    "Retro":      {"name": "Epicurus",  "role": "The Evaluator", "icon": "🍷", "quote": "Not what we have, but what we enjoy, constitutes our abundance."},
+    "Complexity": {"name": "Aristotle", "role": "The Classifier",   "icon": "🧐", "quote": "Logic is the beginning of wisdom, not the end."},
+    "Research":   {"name": "Heraclitus","role": "The Investigator", "icon": "🔍", "quote": "You cannot step into the same river twice."},
+    "Scope":      {"name": "Euclid",    "role": "The Surveyor",     "icon": "📐", "quote": "There is no royal road to geometry."},
+    "Plan":       {"name": "Plato",     "role": "The Architect",    "icon": "🏛️", "quote": "The beginning is the most important part of the work."},
+    "Build":      {"name": "Pythagoras","role": "The Builder",      "icon": "⚙️", "quote": "Number is the ruler of forms and ideas."},
+    "QA":         {"name": "Diogenes",  "role": "The Cynic",        "icon": "🪔", "quote": "I am looking for an honest man."},
+    "Retro":      {"name": "Epicurus",  "role": "The Evaluator",    "icon": "🍷", "quote": "Not what we have, but what we enjoy, constitutes our abundance."},
 }
 
 PYTHON_CODE_SNIPPET = """import os

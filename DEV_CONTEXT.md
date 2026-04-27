@@ -15,11 +15,13 @@ Agents are instantiated via the `SymposiumFactory`. Each agent is a blend of a C
 
 | Agent | Mentor | Cognitive Bias / Role |
 | :--- | :--- | :--- |
-| **PLATO** | Napoleon | **Orchestrator**: Strategic dominance, phalanx alignment, and "Socratic Intake" for requirements. Handles the **Agora** (Pivot Channel). |
-| **ARISTOTLE**| Feynman | **Researcher**: First-principles analysis. Empirical data extraction and feasibility validation. |
-| **EUCLID** | Torvalds | **Codebase Expert**: Structural integrity and logic mapping. Hostile toward technical debt and "crap" architecture. |
-| **ARCHIMEDES**| Carmack | **Builder**: High-performance execution. Focuses on micro-sprints, efficiency, and zero-bloat code. |
-| **DIOGENES** | Holmes | **QA Agent**: Adversarial truth-seeking. Operates as a strict binary gatekeeper for stage transitions. |
+| **ARISTOTLE** | — | **Complexity Analyzer**: Categorises the task, routes simple vs. complex work to the right models. |
+| **HERACLITUS** | Feynman | **Researcher**: First-principles analysis. Nothing is assumed static — investigates the current state of the code. |
+| **EUCLID** | Torvalds | **Scope Expert**: Defines exact boundaries. Structural integrity mapping, hostile to technical debt. |
+| **PLATO** | Napoleon | **Orchestrator**: Produces the execution blueprint (Plan), synthesises the final summary (Retro), and handles pivot rerouting (Agora). |
+| **PYTHAGORAS** | Carmack | **Builder**: High-performance execution. Constructs code in micro-sprints, zero-bloat, zero placeholders. |
+| **DIOGENES** | Holmes | **QA Gatekeeper**: Adversarial truth-seeking. Strict binary gate — approved or blocked, with specific critique. |
+| **EPICURUS** | — | **Retro Evaluator**: Assesses the final outcome, ensuring the result is coherent and satisfying. |
 
 ## 4. State Management (`state.py`)
 The `AthenaeState` (Pydantic) is the single source of truth:
@@ -35,7 +37,7 @@ The system follows a **Spiral SDLC**:
 1. **Complexity Assessment**: A dedicated complexity analyzer sizes up the task and sets routing parameters.
 2. **Analysis**: Aristotle researches feasibility; Euclid maps dependencies.
 3. **Planning**: Plato produces the architectural blueprint (`Plan` stage).
-4. **Execution**: Archimedes builds the micro-sprint.
+4. **Execution**: Pythagoras builds the micro-sprint.
 5. **Gatekeeping**: Diogenes performs adversarial testing.
    - *Failure Path*: If `is_approved` is False, the state cycles back to `Build`.
    - *Success Path*: Transition to `Retro` (also handled by Plato) for final synthesis.

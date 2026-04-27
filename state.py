@@ -33,10 +33,10 @@ class AthenaeState(BaseModel):
 
 COMMENTARY = {
     "Complexity": "Aristotle: I am categorizing the essence of this task to determine its logical weight.",
-    "Research":   "Thales: I am searching the depths of the existing code to find its origin.",
-    "Scope":      "Parmenides: I am defining the absolute limits of what must be changed.",
+    "Research":   "Heraclitus: You cannot step into the same river twice — I am mapping the current flow of the code.",
+    "Scope":      "Euclid: There is no royal road to geometry — I am drawing the exact boundaries of what must change.",
     "Plan":       "Plato: I am drafting the Ideal Form for your software architecture.",
-    "Build":      "Archimedes: Give me a place to stand, and I shall build your code!",
-    "QA":         "Socrates: I am examining the results to see if they hold up to the truth.",
+    "Build":      "Pythagoras: Number is the ruler of forms and ideas — I am constructing your code.",
+    "QA":         "Diogenes: I am looking for an honest man — and honest code. Show me what you've built.",
     "Retro":      "Epicurus: I am evaluating the final outcome to ensure it brings satisfaction.",
 }

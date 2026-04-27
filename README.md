@@ -95,11 +95,11 @@ Each time you run a task, seven specialists work in sequence:
 | Agent | Role |
 |---|---|
 | **Aristotle** (Complexity) | Sizes up your request — simple fix or big build? |
-| **Thales** (Research) | Reads your existing codebase to understand the context |
-| **Parmenides** (Scope) | Decides exactly what needs to change and what to leave alone |
+| **Heraclitus** (Research) | Reads your existing codebase to understand the current state |
+| **Euclid** (Scope) | Draws the exact boundaries — what changes, what stays untouched |
 | **Plato** (Plan) | Writes the blueprint — the full plan before any code is touched |
-| **Archimedes** (Build) | Writes the actual code |
-| **Socrates** (QA) | Reviews and stress-tests the output |
+| **Pythagoras** (Build) | Constructs the actual code |
+| **Diogenes** (QA) | Reviews and stress-tests the output — the adversarial gatekeeper |
 | **Epicurus** (Retro) | Summarises what was built and checks everything is coherent |
 
 ---

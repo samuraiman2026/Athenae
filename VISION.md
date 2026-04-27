@@ -16,13 +16,15 @@ Athenae is a multi-agent SDLC orchestration system built for **vibe coders** —
 
 The Symposium is the heart of Athenae. When you start a task, you're not just talking to a chatbot; you're convening a council of experts.
 
-| Agent | Greek Identity | Mentor | Role |
+| Agent | Role | Mentor | Stage |
 |---|---|---|---|
-| **ARISTOTLE** | Researcher | Feynman | First-principles feasibility analysis |
-| **EUCLID** | Codebase Expert | Torvalds | Structural integrity, dependency mapping |
-| **PLATO** | Orchestrator | Napoleon | Strategic planning, pivot handling |
-| **ARCHIMEDES** | Builder | Carmack | High-performance code generation |
-| **DIOGENES** | QA Gatekeeper | Holmes | Adversarial testing, binary approval gate |
+| **ARISTOTLE** | Complexity Analyzer | — | Complexity |
+| **HERACLITUS** | Researcher | Feynman | Research |
+| **EUCLID** | Scope Expert | Torvalds | Scope |
+| **PLATO** | Orchestrator | Napoleon | Plan, Retro, Agora |
+| **PYTHAGORAS** | Builder | Carmack | Build |
+| **DIOGENES** | QA Gatekeeper | Holmes | QA |
+| **EPICURUS** | Retro Evaluator | — | Retro |
 
 ---
 
@@ -31,13 +33,14 @@ The Symposium is the heart of Athenae. When you start a task, you're not just ta
 ```
 FastAPI ──► LangGraph State Machine ──► Agent Nodes ──► Codex (JSONL)
               │                                           │
-              ├── Research (Aristotle)                    └──► .athenae_state.json
-              ├── Scope    (Euclid)                              │
-              ├── Plan     (Plato)                               └──► Athenae Live (GUI)
-              ├── Build    (Archimedes)
-              ├── QA       (Diogenes) ──[fail]──► Build (retry, max 3x)
-              ├── Retro    (Plato)
-              └── Agora    (Plato, pivot) ──► Build
+              ├── Complexity (Aristotle)                  └──► .athenae_state.json
+              ├── Research   (Heraclitus)                        │
+              ├── Scope      (Euclid)                            └──► Athenae Live (GUI)
+              ├── Plan       (Plato)
+              ├── Build      (Pythagoras)
+              ├── QA         (Diogenes) ──[fail]──► Build (retry, max 3x)
+              ├── Retro      (Plato)
+              └── Agora      (Plato, pivot) ──► Build
 ```
 
 **State (`AthenaeState`)**: Single source of truth. Pydantic model carrying messages, stage, QA flags, session ID, and hashed log chain.
@@ -142,7 +145,7 @@ GET  /symposium/sessions         → all sessions, newest first
 │  Task: Build a REST API for a todo app                     │
 │  [■■■■□□□□□□]  BUILD                       session: abc123 │
 │                                                            │
-│  ARCHIMEDES: "Starting with the data layer.               │
+│  PYTHAGORAS: "Starting with the data layer.               │
 │  A clean repository pattern keeps the API surface...      │
 │                                                            │
 │  [P]ivot   [S]top                                          │
@@ -252,7 +255,7 @@ The one moment the UI stops and asks for input. Diogenes presents its verdict an
 │  │  • JWT expiry not handled in middleware            │  │
 │  │  • Missing rate limiting                           │  │
 │  │                                                    │  │
-│  │  [ Send back to Archimedes ]   [ Override & Ship ] │  │
+│  │  [ Send back to Pythagoras ]   [ Override & Ship ] │  │
 │  └────────────────────────────────────────────────────┘  │
 ```
 
@@ -263,7 +266,7 @@ After 3 failed QA cycles, the UI shows a warning and auto-advances regardless.
 
 #### Screen 4: Pivot In Action
 
-User types in the pivot bar mid-run. An Agora card appears immediately, Plato absorbs the new direction, then a new Archimedes card follows.
+User types in the pivot bar mid-run. An Agora card appears immediately, Plato absorbs the new direction, then a new Pythagoras card follows.
 
 ```
 │  ┌─ AGORA · Pivot · ⚡ redirecting ──────────────────┐  │
@@ -327,7 +330,7 @@ Click `[↩]` on any entry → confirm dialog → state restored and a new sessi
 
 ### Phase 4: VS Code Extension (Future)
 - Side panel mirrors the web GUI war room
-- Archimedes can "ghost write" code directly into open files
+- Pythagoras can "ghost write" code directly into open files
 - Diogenes diff view: shows proposed changes before accepting
 - Agora pivot via Command Palette (`Cmd+Shift+P → Athenae: Pivot`)
 
@@ -353,7 +356,7 @@ Not all agents need the same model. Potential cost/speed split:
 | Research | Aristotle | Gemini 1.5 Flash (fast, cheap) |
 | Scope | Euclid | Gemini 1.5 Flash |
 | Plan | Plato | Gemini 1.5 Pro (needs strategy depth) |
-| Build | Archimedes | Gemini 1.5 Pro or Claude Sonnet (code quality) |
+| Build | Pythagoras | Gemini 1.5 Pro or Claude Sonnet (code quality) |
 | QA | Diogenes | Gemini 1.5 Pro (structured output) |
 | Retro | Plato | Gemini 1.5 Flash (summary) |
 
@@ -381,7 +384,7 @@ These feed into `stage_results` on the state, giving downstream agents structure
 
 ## 9. Long-Term Ideas
 
-- **Real code execution** — Archimedes writes actual files to a sandbox; Diogenes runs tests
+- **Real code execution** — Pythagoras writes actual files to a sandbox; Diogenes runs tests
 - **Git integration** — Codex commits map to actual git commits; rollback = `git reset`
 - **Multi-session projects** — A project has multiple sessions (sprints), each builds on the last
 - **Human-in-the-loop gates** — Pause before Build and show the Plan for user approval

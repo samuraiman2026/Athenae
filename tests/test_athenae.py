@@ -116,10 +116,10 @@ class TestBuildHandoff:
 
     def test_maps_stage_to_agent_name(self):
         cases = {
-            "Research": "ARISTOTLE",
+            "Research": "HERACLITUS",
             "Scope":    "EUCLID",
             "Plan":     "PLATO",
-            "Build":    "ARCHIMEDES",
+            "Build":    "PYTHAGORAS",
             "QA":       "DIOGENES",
         }
         for stage, agent in cases.items():

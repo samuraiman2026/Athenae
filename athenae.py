@@ -37,14 +37,14 @@ PORT = 8765
 W    = 56
 
 AGENT_LABELS = {
-    "Complexity": "PLATO       Analyze ",
-    "Research": "ARISTOTLE   Research",
-    "Scope":    "EUCLID      Scope   ",
-    "Plan":     "PLATO       Plan    ",
-    "Build":    "ARCHIMEDES  Build   ",
-    "QA":       "DIOGENES    QA      ",
-    "Retro":    "PLATO       Retro   ",
-    "Agora":    "PLATO       Pivot   ",
+    "Complexity": "ARISTOTLE   Analyze ",
+    "Research":   "HERACLITUS  Research",
+    "Scope":      "EUCLID      Scope   ",
+    "Plan":       "PLATO       Plan    ",
+    "Build":      "PYTHAGORAS  Build   ",
+    "QA":         "DIOGENES    QA      ",
+    "Retro":      "PLATO       Retro   ",
+    "Agora":      "PLATO       Pivot   ",
 }
 
 STAGE_ORDER = ["Complexity", "Research", "Scope", "Plan", "Build", "QA", "Retro"]
@@ -354,7 +354,7 @@ def _render(ev):
     elif t == "files_written":
         files   = ev.get("files", [])
         out_dir = ev.get("output_dir", "output/…")
-        label   = f"ARCHIMEDES  Files   "
+        label   = f"PYTHAGORAS  Files   "
         print(f"  ┌─ {label} {'─' * (W - len(label) - 1)}┐")
         for fp in files:
             print(f"  │  {out_dir}/{fp}")
@@ -392,8 +392,8 @@ def _header():
 |   |______________________________________________________|   |
  \____________________________________________________________/
     ||                                                    ||
-    ||{R}  Aristotle   {G}─────>{R}   Euclid   {G}─────>{R}   Archimedes   {G}||
-    ||{W}     (Res)             (Arch)             (Build)     {G}||
+    ||{R}  Heraclitus  {G}─────>{R}   Euclid   {G}─────>{R}  Pythagoras   {G}||
+    ||{W}     (Res)             (Scope)            (Build)     {G}||
     ||{G}       ^                                     │        ||
     ||{G}       │             {R}[ PLATO ]{G}               v        ||
     ||{R}     Retro    {G}<─────{R}  [ GATE ]  {G}<─────{R}   Diogenes     {G}||

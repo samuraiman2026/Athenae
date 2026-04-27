@@ -204,7 +204,7 @@ When Diogenes runs and blocks, the feed pauses and shows:
 │  │  • JWT expiry not handled in middleware            │  │
 │  │  • Missing rate limiting                           │  │
 │  │                                                    │  │
-│  │  [ Send back to Archimedes ]  [ Override & Ship ]  │  │
+│  │  [ Send back to Pythagoras ]  [ Override & Ship ]  │  │
 │  └────────────────────────────────────────────────────┘  │
 ```
 
@@ -226,7 +226,7 @@ User types in the pivot bar. An Agora card appears immediately.
 │  └───────────────────────────────────────────────────┘  │
 ```
 
-Pipeline bar resets Build/QA/Retro to `○`. A new Archimedes card follows below.
+Pipeline bar resets Build/QA/Retro to `○`. A new Pythagoras card follows below.
 
 ---
 
@@ -375,8 +375,8 @@ The home screen after first use. Reads `GET /symposium/sessions`.
 
 ## Future Additions (Post-MVP GUI)
 
-- **Monaco diff view** — Archimedes shows proposed file changes before accepting
-- **Live file tree** — sidebar showing files Archimedes has written to `output/{session_id}/`
+- **Monaco diff view** — Pythagoras shows proposed file changes before accepting
+- **Live file tree** — sidebar showing files Pythagoras has written to `output/{session_id}/`
 - **Agent avatars** — distinct visual identity per agent (colour + icon)
 - **Keyboard shortcuts** — `Cmd+P` to pivot, `Esc` to stop
-- **VS Code extension** — side panel mirrors the War Room, Archimedes ghost-writes into open files
+- **VS Code extension** — side panel mirrors the War Room, Pythagoras ghost-writes into open files

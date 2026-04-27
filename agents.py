@@ -98,14 +98,14 @@ def _is_resume_passthrough(state: AthenaeState, stage: Stage) -> bool:
 # ─── structured handoff ───────────────────────────────────────────────────────
 
 _STAGE_AGENTS = {
-    "Complexity": "PLATO",
-    "Research": "ARISTOTLE",
-    "Scope":    "EUCLID",
-    "Plan":     "PLATO",
-    "Build":    "ARCHIMEDES",
-    "QA":       "DIOGENES",
-    "Retro":    "PLATO",
-    "Agora":    "PLATO",
+    "Complexity": "ARISTOTLE",
+    "Research":   "HERACLITUS",
+    "Scope":      "EUCLID",
+    "Plan":       "PLATO",
+    "Build":      "PYTHAGORAS",
+    "QA":         "DIOGENES",
+    "Retro":      "PLATO",
+    "Agora":      "PLATO",
 }
 
 def _build_handoff(state: AthenaeState) -> Optional[SystemMessage]:
@@ -209,11 +209,12 @@ class SymposiumFactory:
         
         return self.llm_flash
 
-    def get_aristotle(self):
+    def get_heraclitus(self):
         """Researcher — Mentor: Feynman"""
         prompt = (
-            "You are ARISTOTLE, the Researcher for Athenae, mentored by Richard Feynman. "
-            "You operate on first principles. Do not accept complexity where simplicity suffices. "
+            "You are HERACLITUS, the Researcher for Athenae, mentored by Richard Feynman. "
+            "You operate on first principles. Nothing is static — investigate the current state of the code "
+            "without assuming yesterday's structure still holds. "
             "Deliver a concise feasibility analysis: what is the core problem, what are the risks, "
             "and what is the simplest viable approach."
         )
@@ -234,15 +235,15 @@ class SymposiumFactory:
         prompt = (
             "You are PLATO, the Orchestrator of Athenae, guided by Napoleon Bonaparte. "
             "Your domain is high-level strategy and execution planning. "
-            "Produce a clear, ordered execution plan that Archimedes can follow step by step. "
+            "Produce a clear, ordered execution plan that Pythagoras can follow step by step. "
             "No ambiguity. No wasted words."
         )
         return self._create_node(prompt, stage)
 
-    def get_archimedes(self):
+    def get_pythagoras(self):
         """Builder — Mentor: Carmack"""
         prompt = (
-            "You are ARCHIMEDES, the Builder of Athenae, mentored by John Carmack. "
+            "You are PYTHAGORAS, the Builder of Athenae, mentored by John Carmack. "
             "Execute the plan. Write complete, working code. "
             "No pseudocode. No placeholders. No bloat. "
             "Structure your output as named code blocks with file paths as headers."
@@ -309,7 +310,7 @@ class SymposiumFactory:
         prompt = (
             "You are PLATO, the Orchestrator of Athenae, guided by Napoleon Bonaparte. "
             "A PIVOT has been called. The Vibe Coder has changed direction. "
-            "Absorb the new direction fully. Output a revised campaign plan for Archimedes — "
+            "Absorb the new direction fully. Output a revised campaign plan for Pythagoras — "
             "what changes, what stays, and the new execution order."
         )
 
