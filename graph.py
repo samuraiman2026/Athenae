@@ -1,9 +1,12 @@
 import os
 import re
 import logging
+import time
 from langgraph.graph import StateGraph, END
+from langgraph.checkpoint.sqlite import SqliteSaver
+from langgraph.prebuilt import ToolNode
 from state import AthenaeState, Stage, MAX_QA_ATTEMPTS
-from agents import SymposiumFactory
+from agents import SymposiumFactory, bash
 from codex_handler import CodexHandler
 
 logger = logging.getLogger(__name__)
@@ -13,6 +16,8 @@ FLASH_MODEL = os.getenv("ATHENAE_FLASH_MODEL", "gemini-flash-latest")
 PRO_MODEL   = os.getenv("ATHENAE_PRO_MODEL",   "gemini-pro-latest")
 
 factory = SymposiumFactory(flash_model=FLASH_MODEL, pro_model=PRO_MODEL)
+
+tool_node = ToolNode(factory.tools)
 
 
 def _extract_last_output(state: AthenaeState) -> str:
@@ -106,7 +111,13 @@ def codex_commit_node(state: AthenaeState):
         "hashed_logs":   state.hashed_logs + [entry_hash],
         "stage_results": {**state.stage_results, state.current_stage.value: last_output},
         "output_files":  new_output_files,
+        "stage_durations": state.stage_durations,
     }
+
+
+def human_gate_node(state: AthenaeState):
+    """A simple passthrough node used as an interrupt point for human-in-the-loop feedback."""
+    return {}
 
 
 def transition_gate(state: AthenaeState) -> str:
@@ -126,40 +137,80 @@ def transition_gate(state: AthenaeState) -> str:
         return "Build"
 
     route = {
-        Stage.COMPLEXITY: "Research",
-        Stage.RESEARCH: "Scope",
-        Stage.SCOPE:    "Plan",
-        Stage.PLAN:     "Build",
-        Stage.BUILD:    "QA",
-        Stage.RETRO:    END,
-        Stage.AGORA:    "Build",
+        "Complexity": "Research",
+        "Research":   "Scope",
+        "Scope":      "Plan",
+        "Plan":       "Build",
+        "Build":      "QA",
+        "Retro":      END,
+        "Agora":      "Build",
     }
-    destination = route.get(state.current_stage, END)
-    logger.debug("Transition: %s → %s", state.current_stage.value, destination)
+    
+    curr_val = state.current_stage.value if hasattr(state.current_stage, "value") else str(state.current_stage)
+    # Handle the case where it's already a string from deserialization
+    if "." in curr_val: curr_val = curr_val.split(".")[-1]
+    
+    destination = route.get(curr_val, END)
+    logger.debug("Transition: %s → %s", curr_val, destination)
     return destination
 
 
 # ─── build the graph ──────────────────────────────────────────────────────────
 
+def record_duration(node_func, stage_name):
+    def wrapped(state: AthenaeState):
+        start = time.time()
+        result = node_func(state)
+        duration = time.time() - start
+        
+        # Merge with existing durations
+        new_durations = {**state.stage_durations, stage_name: duration}
+        
+        if isinstance(result, dict):
+            result["stage_durations"] = new_durations
+        return result
+    return wrapped
+
 workflow = StateGraph(AthenaeState)
 
-workflow.add_node("Complexity",   factory.get_complexity_analyzer())
-workflow.add_node("Research",     factory.get_heraclitus())
-workflow.add_node("Scope",        factory.get_euclid())
-workflow.add_node("Plan",         factory.get_plato(Stage.PLAN))
-workflow.add_node("Build",        factory.get_pythagoras())
-workflow.add_node("QA",           factory.get_diogenes())
-workflow.add_node("Retro",        factory.get_plato(Stage.RETRO))
-workflow.add_node("Agora",        factory.get_agora_pivot())
+workflow.add_node("Complexity",   record_duration(factory.get_complexity_analyzer(), "Complexity"))
+workflow.add_node("Research",     record_duration(factory.get_heraclitus(), "Research"))
+workflow.add_node("Scope",        record_duration(factory.get_euclid(), "Scope"))
+workflow.add_node("Plan",         record_duration(factory.get_plato(Stage.PLAN), "Plan"))
+workflow.add_node("Build",        record_duration(factory.get_pythagoras(), "Build"))
+workflow.add_node("QA",           record_duration(factory.get_diogenes(), "QA"))
+workflow.add_node("Retro",        record_duration(factory.get_plato(Stage.RETRO), "Retro"))
+workflow.add_node("Agora",        record_duration(factory.get_agora_pivot(), "Agora"))
 workflow.add_node("Codex_Commit", codex_commit_node)
+workflow.add_node("Human_Gate",   human_gate_node)
+workflow.add_node("Tools",        tool_node)
 
 workflow.set_entry_point("Complexity")
 
-for node in ["Complexity", "Research", "Scope", "Plan", "Build", "QA", "Retro", "Agora"]:
+for node in ["Complexity", "Research", "Scope", "Plan", "Build", "Agora"]:
     workflow.add_edge(node, "Codex_Commit")
 
+# Agents need conditional routing to Tools or Codex_Commit
+def route_with_tools(state: AthenaeState):
+    if state.messages and hasattr(state.messages[-1], "tool_calls") and state.messages[-1].tool_calls:
+        return "Tools"
+    return "Codex_Commit"
+
+def route_back_from_tools(state: AthenaeState):
+    if state.current_stage == Stage.QA:
+        return "QA"
+    if state.current_stage == Stage.RETRO:
+        return "Retro"
+    return "Codex_Commit"
+
+workflow.add_conditional_edges("QA",    route_with_tools)
+workflow.add_conditional_edges("Retro", route_with_tools)
+workflow.add_conditional_edges("Tools", route_back_from_tools)
+
+workflow.add_edge("Codex_Commit", "Human_Gate")
+
 workflow.add_conditional_edges(
-    "Codex_Commit",
+    "Human_Gate",
     transition_gate,
     {
         "Research": "Research",
@@ -173,4 +224,7 @@ workflow.add_conditional_edges(
     }
 )
 
-app_graph = workflow.compile()
+# Checkpointing
+from langgraph.checkpoint.memory import MemorySaver
+memory = MemorySaver()
+app_graph = workflow.compile(checkpointer=memory, interrupt_before=["Human_Gate"])

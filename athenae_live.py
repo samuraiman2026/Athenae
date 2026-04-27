@@ -70,6 +70,7 @@ class AthenaeLive:
         # Runtime state
         self.last_stage    = None
         self.last_output   = ""
+        self.last_duration = 0
         self.session_id    = "—"
         self.session_start = None
         self.state_file    = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".athenae_state.json")
@@ -265,6 +266,11 @@ class AthenaeLive:
                                       font=("Menlo", 9))
         self.session_label.pack(side="left", padx=14, pady=5)
 
+        self.token_label = tk.Label(footer, text="TOKENS · 0",
+                                     fg=COLORS["text_silver"], bg=COLORS["panel_dark"],
+                                     font=("Menlo", 9))
+        self.token_label.pack(side="left", padx=14, pady=5)
+
         self.elapsed_label = tk.Label(footer, text="ELAPSED  00:00",
                                       fg=COLORS["text_silver"], bg=COLORS["panel_dark"],
                                       font=("Menlo", 9))
@@ -294,7 +300,7 @@ class AthenaeLive:
             return text[:maxlen] + "…"
         return text
 
-    def _add_log_card(self, stage, output):
+    def _add_log_card(self, stage, output, duration=0):
         info  = ORCHESTRATORS.get(stage, {"name": stage, "role": "", "icon": "●", "quote": ""})
         color = PHILOSOPHER_COLORS.get(stage, COLORS["accent_gold"])
         excerpt = self._make_excerpt(output)
@@ -309,16 +315,19 @@ class AthenaeLive:
         content = tk.Frame(card, bg=COLORS["panel_dark"], padx=8, pady=5)
         content.pack(side="left", fill="both", expand=True)
 
-        # Header row: icon + name · role — ✓ DONE
+        # Header row: icon + name · role — ✓ DONE (duration)
         hdr = tk.Frame(content, bg=COLORS["panel_dark"])
         hdr.pack(fill="x")
 
         tk.Label(hdr, text=f"{info['icon']}  {info['name'].upper()}",
                  fg=color, bg=COLORS["panel_dark"],
                  font=("Helvetica Neue", 8, "bold")).pack(side="left")
-        tk.Label(hdr, text=f"  {info['role']}",
+        
+        dur_str = f" · {duration:.1f}s" if duration > 0 else ""
+        tk.Label(hdr, text=f"  {info['role']}{dur_str}",
                  fg=COLORS["text_silver"], bg=COLORS["panel_dark"],
                  font=("Helvetica Neue", 8)).pack(side="left")
+        
         tk.Label(hdr, text="✓  DONE",
                  fg=COLORS["accent_dim"], bg=COLORS["panel_dark"],
                  font=("Menlo", 7)).pack(side="right")
@@ -536,7 +545,9 @@ class AthenaeLive:
                     stage      = data.get("stage", "")
                     speech     = data.get("speech", "")
                     output     = data.get("output", "")
+                    duration   = data.get("duration", 0)
                     session_id = data.get("session_id", "—")
+                    usage      = data.get("token_usage", {"input": 0, "output": 0})
 
                     if session_id != self.session_id:
                         self.session_id    = session_id
@@ -546,11 +557,21 @@ class AthenaeLive:
                             fg=COLORS["text_white"]
                         )
 
+                    # Update tokens: calculate rough cost ($0.075/1M in, $0.30/1M out for Flash)
+                    total_tokens = usage["input"] + usage["output"]
+                    cost = (usage["input"] * 0.075 / 1_000_000) + (usage["output"] * 0.30 / 1_000_000)
+                    self.token_label.config(
+                        text=f"TOKENS · {total_tokens} (${cost:.4f})",
+                        fg=COLORS["text_white"] if total_tokens > 0 else COLORS["text_silver"]
+                    )
+
                     if stage != self.last_stage:
-                        self.show_orchestrator(stage, speech, output)
+
+                        self.show_orchestrator(stage, speech, output, duration)
                     elif output and output != self.last_output:
                         self._stream_output(output)
                         self.last_output = output
+                        self.last_duration = duration
                 else:
                     if self.last_stage:
                         self.hide()
@@ -561,10 +582,10 @@ class AthenaeLive:
 
     # ── Orchestrator display ──────────────────────────────────────────────────
 
-    def show_orchestrator(self, stage, speech, output=""):
+    def show_orchestrator(self, stage, speech, output="", duration=0):
         # Archive the outgoing philosopher's work to the symposium log
         if self.last_stage and self.last_output:
-            self._add_log_card(self.last_stage, self.last_output)
+            self._add_log_card(self.last_stage, self.last_output, self.last_duration)
 
         info = ORCHESTRATORS.get(stage, {
             "name": "Athenae", "role": "The Symposium", "icon": "🏛️", "quote": ""
@@ -600,6 +621,7 @@ class AthenaeLive:
         self._stream_output(initial)
         self.last_output = output
         self.last_stage  = stage
+        self.last_duration = duration
         self.fade_in()
 
     # ── Window transitions ────────────────────────────────────────────────────

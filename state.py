@@ -30,6 +30,10 @@ class AthenaeState(BaseModel):
     start_stage: Optional[str] = Field(default=None)
     output_dir: Optional[str] = Field(default=None)
     output_files: List[str] = Field(default_factory=list)
+    stage_durations: Dict[str, float] = Field(default_factory=dict)
+    interactive: bool = Field(default=False)
+    token_usage: Dict[str, int] = Field(default_factory=lambda: {"input": 0, "output": 0})
+    model_override: Optional[str] = Field(default="auto")
 
 COMMENTARY = {
     "Complexity": "Aristotle: I am categorizing the essence of this task to determine its logical weight.",

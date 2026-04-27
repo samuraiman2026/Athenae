@@ -97,7 +97,20 @@ python3 ath.py build "Fix the auth bug" --file ./api/auth.py
 python3 ath.py list
 ```
 
-The server starts automatically in a background thread. No separate server process needed.
+**New Advanced Flags (athenae.py):**
+- `--pause`: Enables Human-in-the-loop mode. The symposium will pause after each philosopher finishes, allowing you to inject feedback before the next one begins.
+- `--model [auto|fast|pro]`: Override model routing. Use `fast` to force Gemini Flash for all stages (cheaper/faster), or `pro` for maximum reasoning quality.
+- `--resume [session_id]`: Resume a crashed or interrupted session from the last checkpoint.
+
+---
+
+## New Features (v2.1)
+
+- **Interactive Symposium**: Pause and redirect agents mid-flight.
+- **Token Tracking**: Real-time token usage and cost estimation displayed in the Live View footer.
+- **Lean Context**: Pythagoras now passes only file paths to subsequent agents, who use a `bash` tool to read code only as needed, saving ~90% of input tokens for long sessions.
+- **Reliable Checkpointing**: Sessions are persisted via LangGraph Memory (with SQLite support ready for prod), enabling seamless resumption.
+- **macOS Notifications**: Get a native alert when the Symposium completes.
 
 ---
 

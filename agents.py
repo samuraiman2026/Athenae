@@ -1,39 +1,112 @@
 import os
 import time
 import logging
-from typing import List, Optional, Sequence
+import json
+from typing import List, Optional, Sequence, Any
 from pydantic import BaseModel, Field
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_core.messages import SystemMessage, HumanMessage, AIMessage, BaseMessage
-from state import AthenaeState, Stage, MAX_QA_ATTEMPTS
+from state import AthenaeState, Stage, MAX_QA_ATTEMPTS, COMMENTARY
 from dotenv import load_dotenv
 
 load_dotenv()
 
 logger = logging.getLogger(__name__)
 
+from tenacity import (
+    retry,
+    stop_after_attempt,
+    wait_exponential,
+    retry_if_exception,
+    before_sleep_log
+)
+
 # ─── retry ────────────────────────────────────────────────────────────────────
 
-_RETRYABLE = {"429", "rate limit", "quota", "resource exhausted",
-              "service unavailable", "timeout", "503", "500"}
+_RETRYABLE_KEYWORDS = {"429", "rate limit", "quota", "resource exhausted",
+                       "service unavailable", "timeout", "503", "500"}
 
-def _invoke_with_retry(llm, messages: list, max_attempts: int = 3, label: str = ""):
-    """Calls llm.invoke with exponential backoff on transient errors (rate limits, timeouts)."""
+def _is_retryable_exception(e: Exception) -> bool:
+    """Check if the exception is one of the transient errors we should retry."""
+    err_str = str(e).lower()
+    return any(k in err_str for k in _RETRYABLE_KEYWORDS)
+
+def _update_live_state(session_id: str, stage: str, output: str):
+    """Updates the .athenae_state.json file for the Live View."""
+    state_file = os.path.join(os.path.dirname(__file__), ".athenae_state.json")
+    try:
+        # We don't have duration here easily, but it's okay for partial streaming
+        with open(state_file, "w") as f:
+            json.dump({
+                "stage": stage, 
+                "session_id": session_id, 
+                "active": True,
+                "speech": COMMENTARY.get(stage, "The Symposium is in session..."),
+                "output": output,
+            }, f)
+    except Exception:
+        pass
+
+def _invoke_with_retry(llm, messages: list, max_attempts: int = 5, label: str = "", stream_state: Optional[dict] = None):
+    """Calls llm.invoke (or astream if stream_state is provided) with exponential backoff."""
     tag = f" [{label}]" if label else ""
-    delays = [2, 4, 8]
-    for attempt in range(max_attempts):
-        try:
+    
+    @retry(
+        retry=retry_if_exception(_is_retryable_exception),
+        stop=stop_after_attempt(max_attempts),
+        wait=wait_exponential(multiplier=1, min=2, max=30),
+        before_sleep=before_sleep_log(logger, logging.WARNING),
+        reraise=True
+    )
+    def _do_invoke():
+        if stream_state:
+            # Token-level streaming
+            full_content = ""
+            session_id = stream_state.get("session_id")
+            stage      = stream_state.get("stage")
+            
+            # For streaming, we don't get metadata until the end.
+            # langchain_google_genai usually doesn't provide it easily in stream loop.
+            # We'll rely on the final response for token counting if possible,
+            # or just accept that streamed chunks don't have metadata yet.
+            last_chunk = None
+            for chunk in llm.stream(messages):
+                content = chunk.content
+                if isinstance(content, list):
+                    text = "\n".join(p.get("text", "") for p in content if isinstance(p, dict) and p.get("text"))
+                else:
+                    text = str(content)
+                
+                full_content += text
+                last_chunk = chunk
+                if session_id and stage:
+                    _update_live_state(session_id, stage, full_content)
+            
+            # Use metadata from last chunk if available
+            metadata = last_chunk.response_metadata if last_chunk else {}
+            usage_info = getattr(last_chunk, "usage_metadata", {}) if last_chunk else {}
+            
+            # If we have usage_metadata, we should inject it into the return
+            return AIMessage(content=full_content, response_metadata=metadata, usage_metadata=usage_info)
+        else:
             return llm.invoke(messages)
-        except Exception as e:
-            retryable = any(k in str(e).lower() for k in _RETRYABLE)
-            if attempt == max_attempts - 1 or not retryable:
-                logger.error("LLM call%s failed (attempt %d/%d): %s", tag, attempt + 1, max_attempts, e)
-                raise
-            logger.warning(
-                "LLM call%s failed (attempt %d/%d, retrying in %ds): %s",
-                tag, attempt + 1, max_attempts, delays[attempt], e,
-            )
-            time.sleep(delays[attempt])
+    
+    try:
+        response = _do_invoke()
+        usage = {}
+        
+        # 1. Try usage_metadata (newer LangChain)
+        if hasattr(response, "usage_metadata") and response.usage_metadata:
+            usage = response.usage_metadata
+        # 2. Try response_metadata (older/provider specific)
+        elif hasattr(response, "response_metadata") and response.response_metadata:
+            usage = response.response_metadata.get("token_usage", {})
+            
+        logger.info("Extracted usage: %s", usage)
+        return response, usage
+    except Exception as e:
+        logger.error("LLM call%s failed after %d attempts: %s", tag, max_attempts, e)
+        raise
 
 
 # ─── message content helpers ──────────────────────────────────────────────────
@@ -118,9 +191,11 @@ def _build_handoff(state: AthenaeState) -> Optional[SystemMessage]:
         if stage == "complexity_score": continue # skip internal flags
         agent = _STAGE_AGENTS.get(stage, stage)
         
-        # Don't truncate Build so QA/Retro can see the code!
+        # Don't send full code to QA/Retro — send paths to save thousands of tokens.
+        # They can use the bash tool to read files if needed.
         if stage == "Build":
-            summary = output
+            paths = _extract_file_tree(output)
+            summary = f"Pythagoras generated the following files in output/{state.session_id}/:\n{paths}"
         else:
             summary = (output[:1500] + "...\n(truncated)") if len(output) > 1500 else output
             
@@ -142,12 +217,53 @@ class ComplexityAssessment(BaseModel):
     reasoning: str = Field(description="Brief explanation of the complexity assessment")
 
 
+import subprocess
+from langchain_core.tools import tool
+
+@tool
+def bash(command: str):
+    """Executes a bash command in the current workspace. Use this to run tests, linters, or check file contents."""
+    # Safety: we are in a controlled environment, but we should be careful.
+    # For now, we allow most commands.
+    try:
+        result = subprocess.run(command, shell=True, capture_output=True, text=True, timeout=60)
+        output = f"STDOUT:\n{result.stdout}\nSTDERR:\n{result.stderr}"
+        if result.returncode != 0:
+            output += f"\nEXIT CODE: {result.returncode}"
+        return output
+    except Exception as e:
+        return f"ERROR: {str(e)}"
+
+
+def _update_token_usage(state: AthenaeState, usage: dict):
+    """Accumulates token counts from a response into the graph state."""
+    new_usage = dict(state.token_usage)
+    if usage:
+        # Support various key formats from different LangChain providers
+        in_tokens = (
+            usage.get("input_tokens") or 
+            usage.get("prompt_tokens") or 
+            usage.get("prompt_token_count") or 0
+        )
+        out_tokens = (
+            usage.get("output_tokens") or 
+            usage.get("completion_tokens") or 
+            usage.get("candidates_token_count") or 
+            usage.get("total_token_count", 0) - in_tokens if "total_token_count" in usage else 0
+        )
+        new_usage["input"]  += in_tokens
+        new_usage["output"] += out_tokens
+    return new_usage
+
 class SymposiumFactory:
     def __init__(self, flash_model: str = "gemini-flash-latest", pro_model: str = "gemini-pro-latest"):
         self.llm_flash = ChatGoogleGenerativeAI(model=flash_model)
         self.llm_pro   = ChatGoogleGenerativeAI(model=pro_model)
-        self.qa_llm    = self.llm_pro.with_structured_output(QAAssessment)
+        self.qa_llm    = self.llm_pro # Will bind tools later
         self.complexity_llm = self.llm_flash.with_structured_output(ComplexityAssessment)
+        self.tools = [bash]
+        self.qa_llm_with_tools = self.llm_pro.bind_tools(self.tools + [QAAssessment])
+        self.retro_llm_with_tools = self.llm_flash.bind_tools(self.tools) # Epicurus uses tools too
 
     def get_complexity_analyzer(self):
         """Initial check to see if we need Pro for everything or just the heavy hitters."""
@@ -176,7 +292,8 @@ class SymposiumFactory:
             ]
 
             try:
-                assessment = _invoke_with_retry(self.complexity_llm, messages, label="Complexity")
+                # Complexity assessment usually doesn't stream, but we handle it consistently
+                assessment, usage = _invoke_with_retry(self.complexity_llm, messages, label="Complexity")
                 is_complex = assessment.is_complex
                 reasoning  = assessment.reasoning
             except Exception as e:
@@ -184,17 +301,25 @@ class SymposiumFactory:
                 logger.warning("Complexity assessment failed, defaulting to COMPLEX: %s", e)
                 is_complex = True
                 reasoning  = f"Assessment unavailable ({type(e).__name__}); defaulting to complex."
+                usage = {}
 
             logger.info("Complexity result: %s", "COMPLEX" if is_complex else "SIMPLE")
             return {
                 "current_stage": Stage.COMPLEXITY,
                 "messages":      [AIMessage(content=f"Complexity Assessment: {'COMPLEX' if is_complex else 'SIMPLE'}\nReasoning: {reasoning}")],
-                "stage_results": {**state.stage_results, "complexity_score": is_complex}
+                "stage_results": {**state.stage_results, "complexity_score": is_complex},
+                "token_usage":   _update_token_usage(state, usage)
             }
         return node
 
     def _get_model(self, state: AthenaeState, stage: Stage):
         """Selects the model based on task complexity and stage requirements."""
+        override = state.model_override
+        if override == "fast":
+            return self.llm_flash
+        if override == "pro":
+            return self.llm_pro
+            
         is_complex = state.stage_results.get("complexity_score", True)
 
         # If it's a simple task, use Flash for everything except QA and Build
@@ -234,6 +359,15 @@ class SymposiumFactory:
 
     def get_plato(self, stage: Stage = Stage.PLAN):
         """Orchestrator — in the tradition of Pericles. Used for Plan and Retro nodes."""
+        if stage == Stage.RETRO:
+            prompt = (
+                "You are EPICURUS, the Evaluator of Athenae. Your domain is final assessment. "
+                "Review the journey from Research to Build. Verify if the final code satisfies the user's intent. "
+                "The generated code is in output/{session_id}/. Use your BASH tool if you need to read the final files. "
+                "Provide a concise final summary of the work done and any advice for the user."
+            )
+            return self._create_node(prompt, stage, use_tools=True)
+
         prompt = (
             "You are PLATO, the Orchestrator of Athenae, guided by the statecraft of Pericles — "
             "who unified Athens through clear vision and decisive action. "
@@ -255,13 +389,15 @@ class SymposiumFactory:
         return self._create_node(prompt, Stage.BUILD, code_mode="full")
 
     def get_diogenes(self):
-        """QA Gatekeeper — the Cynic, beholden to no one"""
+        """QA Gatekeeper — the Cynic, beholden to no one. Now with tools!"""
         prompt = (
             "You are DIOGENES, the QA Gatekeeper of Athenae. You are a Cynic — you owe allegiance "
-            "to truth alone, not to the agent who built this, not to the deadline, not to appearances. "
-            "Your only job: find what is wrong. Examine the build output for bugs, missing edge cases, "
-            "security issues, and logical errors. Be specific — name the exact line or function. "
-            "You must output a structured verdict: approved or blocked, and why."
+            "to truth alone. Your only job: find what is wrong. "
+            "Examine the build output for bugs, missing edge cases, security issues, and logical errors. "
+            "The generated code is located in the directory: output/{session_id}/. "
+            "You MUST use your BASH tool (e.g., `bash cat output/{session_id}/file.py`) to inspect the code. "
+            "When you are certain of your verdict, call the QAAssessment tool with your final approval and critique. "
+            "Be specific — name the exact line or function if possible."
         )
 
         def node(state: AthenaeState):
@@ -284,30 +420,57 @@ class SymposiumFactory:
             history_parts = []
             for m in trimmed:
                 role = "USER" if isinstance(m, HumanMessage) else "PREVIOUS AGENT"
+                # If it's a ToolMessage, we should include it differently
+                role = m.__class__.__name__.replace("Message", "").upper()
                 history_parts.append(f"--- {role} ---\n{_get_message_text(m)}")
 
             messages.append(HumanMessage(content="\n\n".join(history_parts)))
 
             try:
-                assessment = _invoke_with_retry(self.qa_llm, messages, label="QA")
-                is_approved = assessment.is_approved
-                critique_text = "\n".join(f"• {c}" for c in assessment.critique)
+                # We use the model with tools here
+                response, usage = _invoke_with_retry(self.qa_llm_with_tools, messages, label="QA")
+                new_usage = _update_token_usage(state, usage)
+                
+                # Check for tool calls
+                if response.tool_calls:
+                    # If there's a QAAssessment call, we treat it as the final verdict
+                    for tc in response.tool_calls:
+                        if tc["name"] == "QAAssessment":
+                            args = tc["args"]
+                            is_approved = args.get("is_approved", False)
+                            critique = args.get("critique", [])
+                            critique_text = "\n".join(f"• {c}" for c in critique)
+                            verdict = "APPROVED" if is_approved else "BLOCKED"
+                            summary = f"DIOGENES VERDICT: {verdict}\n\n{critique_text}"
+                            return {
+                                "current_stage": Stage.QA,
+                                "is_approved":   is_approved,
+                                "qa_attempts":   state.qa_attempts + 1,
+                                "messages":      [AIMessage(content=summary)],
+                                "token_usage":   new_usage
+                            }
+                    
+                    # If no QAAssessment but other tool calls (bash), we return them to the graph
+                    return {
+                        "messages":    [response],
+                        "token_usage": new_usage
+                    }
+                
+                # If no tool calls, Diogenes hallucinated or forgot to use the tool. 
+                logger.warning("QA agent returned no tool calls. Retrying with explicit prompt.")
+                return {
+                    "messages":    [response, HumanMessage(content="Please provide your final verdict using the QAAssessment tool.")],
+                    "token_usage": new_usage
+                }
+
             except Exception as e:
-                # Structured output parse failure — default to blocked (conservative)
-                logger.error("QA structured output failed, defaulting to BLOCKED: %s", e)
-                is_approved = False
-                critique_text = f"• QA assessment failed ({type(e).__name__}: {e})"
-
-            verdict = "APPROVED" if is_approved else "BLOCKED"
-            summary = f"DIOGENES VERDICT: {verdict}\n\n{critique_text}"
-            logger.info("QA verdict: %s (attempt %d)", verdict, state.qa_attempts + 1)
-
-            return {
-                "current_stage": Stage.QA,
-                "is_approved":   is_approved,
-                "qa_attempts":   state.qa_attempts + 1,
-                "messages":      [HumanMessage(content=summary)],
-            }
+                logger.error("QA call failed: %s", e)
+                return {
+                    "current_stage": Stage.QA,
+                    "is_approved":   False,
+                    "qa_attempts":   state.qa_attempts + 1,
+                    "messages":      [HumanMessage(content=f"QA failed: {e}")],
+                }
         return node
 
     def get_agora_pivot(self):
@@ -331,17 +494,19 @@ class SymposiumFactory:
             messages.append(HumanMessage(content="\n\n".join(history_parts)))
             
             llm      = self._get_model(state, Stage.AGORA)
-            response = _invoke_with_retry(llm, messages, label="Agora")
+            stream_state = {"session_id": state.session_id, "stage": Stage.AGORA.value}
+            response, usage = _invoke_with_retry(llm, messages, label="Agora", stream_state=stream_state)
             return {
                 "current_stage":  Stage.AGORA,
                 "pivot_requested": False,
                 "is_approved":     False,
                 "qa_attempts":     0,
                 "messages":        [response],
+                "token_usage":     _update_token_usage(state, usage)
             }
         return node
 
-    def _create_node(self, system_prompt: str, stage: Stage, code_mode: str = "none"):
+    def _create_node(self, system_prompt: str, stage: Stage, code_mode: str = "none", use_tools: bool = False):
         def node(state: AthenaeState):
             if _is_resume_passthrough(state, stage):
                 logger.debug("Resume: replaying stage %s from previous session", stage.value)
@@ -353,7 +518,11 @@ class SymposiumFactory:
             logger.debug("Stage %s: building messages (code_mode=%s)", stage.value, code_mode)
             handoff  = _build_handoff(state)
             trimmed  = _trim_context(state.messages)
-            messages = [SystemMessage(content=system_prompt)]
+            
+            # Format system prompt with session_id if needed
+            formatted_system = system_prompt.format(session_id=state.session_id)
+            messages = [SystemMessage(content=formatted_system)]
+            
             if handoff:
                 messages.append(handoff)
             if state.code_context and code_mode != "none":
@@ -362,16 +531,22 @@ class SymposiumFactory:
 
             history_parts = []
             for m in trimmed:
-                role = "USER" if isinstance(m, HumanMessage) else "PREVIOUS AGENT"
+                role = m.__class__.__name__.replace("Message", "").upper()
                 history_parts.append(f"--- {role} ---\n{_get_message_text(m)}")
 
             messages.append(HumanMessage(content="\n\n".join(history_parts)))
 
-            llm = self._get_model(state, stage)
-            response = _invoke_with_retry(llm, messages, label=stage.value)
+            if use_tools and stage == Stage.RETRO:
+                llm = self.retro_llm_with_tools
+            else:
+                llm = self._get_model(state, stage)
+                
+            stream_state = {"session_id": state.session_id, "stage": stage.value}
+            response, usage = _invoke_with_retry(llm, messages, label=stage.value, stream_state=stream_state)
             logger.debug("Stage %s: completed", stage.value)
             return {
                 "current_stage": stage,
                 "messages":      [response],
+                "token_usage":   _update_token_usage(state, usage)
             }
         return node

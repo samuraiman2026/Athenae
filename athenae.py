@@ -209,7 +209,7 @@ def _wait_for_server(timeout=20):
 
 # ─── streaming + rendering ────────────────────────────────────────────────────
 
-def _stream(task, context="", code_context="", pivot="", resume=None, output_dir=None):
+def _stream(task, context="", code_context="", pivot="", resume=None, output_dir=None, pause=False, model="auto"):
     payload = {"task": task, "context": context}
     if code_context:
         payload["code_context"] = code_context
@@ -219,6 +219,10 @@ def _stream(task, context="", code_context="", pivot="", resume=None, output_dir
         payload["resume_session_id"] = resume
     if output_dir:
         payload["output_dir"] = output_dir
+    if pause:
+        payload["interactive"] = True
+    if model:
+        payload["model"] = model
 
     req = urllib.request.Request(
         f"http://127.0.0.1:{PORT}/symposium/stream",
@@ -227,6 +231,10 @@ def _stream(task, context="", code_context="", pivot="", resume=None, output_dir
         method="POST",
     )
 
+    return _process_stream(req)
+
+
+def _process_stream(req):
     result = {"session_id": None, "output_dir": None, "output_files": []}
 
     try:
@@ -240,12 +248,35 @@ def _stream(task, context="", code_context="", pivot="", resume=None, output_dir
                 except json.JSONDecodeError:
                     continue
                 _render(event)
+                
                 t = event.get("event")
                 if t == "session_start":
                     result["session_id"] = event.get("session_id")
                 elif t == "files_written":
                     result["output_dir"] = event.get("output_dir")
                     result["output_files"].extend(event.get("files", []))
+                elif t == "waiting_for_feedback":
+                    sid = event.get("session_id")
+                    print(f"  [PAUSED] Inject feedback or press Enter to continue...")
+                    try:
+                        feedback = input("  > ").strip()
+                    except (EOFError, KeyboardInterrupt):
+                        feedback = ""
+                    
+                    print("\n  Resuming...\n")
+                    resume_req = urllib.request.Request(
+                        f"http://127.0.0.1:{PORT}/symposium/resume",
+                        data=json.dumps({"session_id": sid, "feedback": feedback}).encode(),
+                        headers={"Content-Type": "application/json"},
+                        method="POST",
+                    )
+                    # Recurse to process the rest of the stream
+                    sub_res = _process_stream(resume_req)
+                    # Merge results
+                    if sub_res["output_dir"]:
+                        result["output_dir"] = sub_res["output_dir"]
+                    result["output_files"].extend(sub_res["output_files"])
+                    
     except urllib.error.URLError as e:
         print(f"\n  Connection error: {e}\n")
         sys.exit(1)
@@ -426,6 +457,8 @@ def _parse_args():
     p.add_argument("--context", "-c", metavar="TEXT", default="", help="Extra instructions")
     p.add_argument("--pivot",   "-p", metavar="MSG",        default="",   help="Pivot message")
     p.add_argument("--resume",   "-r", metavar="SESSION_ID", default=None, help="Resume a previous session, replaying its context and starting fresh from Build")
+    p.add_argument("--pause",         action="store_true",                 help="Human-in-the-loop: pause at each stage boundary for feedback")
+    p.add_argument("--model",   "-m", choices=["auto", "fast", "pro"], default="auto", help="Model strategy: auto (dynamic), fast (flash), or pro (pro only)")
     p.add_argument("--rollback",       metavar="SESSION_ID", default=None, help="Undo files applied from a session (uses git restore)")
     p.add_argument("--output",   "-o", metavar="PATH",       default=None, help="Directory to write generated files into (default: output/<session_id>/)")
     p.add_argument("--debug",          action="store_true",                 help="Enable verbose debug logging")
@@ -554,7 +587,7 @@ def main():
         print(f"  Output directory: {output_dir}\n")
 
     try:
-        result = _stream(task, manual_context, code_context, pivot, resume, output_dir)
+        result = _stream(task, manual_context, code_context, pivot, resume, output_dir, args.pause, args.model)
     except KeyboardInterrupt:
         print("\n\n  Symposium interrupted.\n")
         sys.exit(0)

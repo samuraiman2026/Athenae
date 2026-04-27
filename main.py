@@ -17,7 +17,7 @@ import sys
 load_dotenv()
 
 logging.basicConfig(
-    level=logging.WARNING,
+    level=logging.INFO,
     format="%(asctime)s %(name)-20s %(levelname)-8s %(message)s",
     datefmt="%H:%M:%S",
 )
@@ -44,6 +44,18 @@ def _ensure_live_view():
                          stderr=subprocess.DEVNULL,
                          start_new_session=True)
 
+def _notify(title: str, message: str):
+    """Fires a macOS notification using osascript."""
+    if sys.platform == "darwin":
+        try:
+            # Escape quotes for applescript
+            safe_title = title.replace('"', '\\"')
+            safe_msg   = message.replace('"', '\\"')
+            cmd = f'display notification "{safe_msg}" with title "{safe_title}"'
+            subprocess.run(["osascript", "-e", cmd], capture_output=True)
+        except Exception as e:
+            logger.debug("Notification failed: %s", e)
+
 
 class SymposiumRequest(BaseModel):
     task:              str
@@ -53,6 +65,12 @@ class SymposiumRequest(BaseModel):
     pivot_msg:         Optional[str] = None
     resume_session_id: Optional[str] = None
     output_dir:        Optional[str] = None
+    interactive:       Optional[bool] = False
+    model:             Optional[str] = "auto"
+
+class ResumeRequest(BaseModel):
+    session_id: str
+    feedback:   Optional[str] = None
 
 class RollbackRequest(BaseModel):
     target_hash: str
@@ -120,6 +138,8 @@ async def stream_build(request: SymposiumRequest):
         "hashed_logs":     resume_hashed_logs,
         "start_stage":     start_stage,
         "output_dir":      request.output_dir,
+        "interactive":     request.interactive,
+        "model_override":  request.model,
     }
     if request.pivot_msg:
         initial_state["messages"].append(
@@ -128,75 +148,117 @@ async def stream_build(request: SymposiumRequest):
 
     async def event_stream():
         yield f"data: {json.dumps({'event': 'session_start', 'session_id': session_id})}\n\n"
+        
+        config = {"recursion_limit": 50, "configurable": {"thread_id": session_id}}
+        
+        # Check if thread already exists and has an interrupt
+        snapshot = await app_graph.aget_state(config)
+        current_input = initial_state if not snapshot.next else None
+
         try:
-            async for chunk in app_graph.astream(
-                initial_state,
-                config={"recursion_limit": 50}
-            ):
-                for node_name, node_output in chunk.items():
-                    if node_name == "Codex_Commit":
-                        written = node_output.get("output_files", [])
-                        prev    = node_output.get("stage_results", {})
-                        if written:
-                            out_dir = request.output_dir or f"output/{session_id}"
-                            yield f"data: {json.dumps({'event': 'files_written', 'session_id': session_id, 'output_dir': out_dir, 'files': written})}\n\n"
-                        continue
+            while True:
+                async for chunk in app_graph.astream(
+                    current_input,
+                    config=config
+                ):
+                    for node_name, node_output in chunk.items():
+                        if node_name == "Human_Gate":
+                            continue
 
-                    event: dict = {
-                        "event":      "stage_update",
-                        "node":       node_name,
-                        "session_id": session_id,
-                    }
-                    if "current_stage" in node_output:
-                        stage_raw = node_output["current_stage"]
-                        stage = stage_raw.split('.')[-1] if '.' in stage_raw else stage_raw
-                        event["stage"] = stage_raw
+                        if node_name == "Codex_Commit":
+                            written = node_output.get("output_files", [])
+                            if written:
+                                out_dir = request.output_dir or f"output/{session_id}"
+                                yield f"data: {json.dumps({'event': 'files_written', 'session_id': session_id, 'output_dir': out_dir, 'files': written})}\n\n"
+                            continue
 
-                        # Update .athenae_state.json for Live view
-                        try:
-                            last_msg = node_output.get("messages", [])[-1] if node_output.get("messages") else None
-                            output_text = ""
-                            if last_msg:
-                                content = last_msg.content
-                                if isinstance(content, str):
-                                    output_text = content
-                                elif isinstance(content, list):
-                                    output_text = "\n".join(p.get("text", "") for p in content if isinstance(p, dict) and p.get("text"))
-                                else:
-                                    output_text = str(content)
+                        event: dict = {
+                            "event":      "stage_update",
+                            "node":       node_name,
+                            "session_id": session_id,
+                        }
+                        if "current_stage" in node_output:
+                            stage_raw = node_output["current_stage"]
+                            stage = stage_raw.split('.')[-1] if '.' in stage_raw else stage_raw
+                            event["stage"] = stage_raw
 
-                            state_file = os.path.join(os.path.dirname(__file__), ".athenae_state.json")
-                            with open(state_file, "w") as f:
-                                json.dump({
-                                    "stage": stage, 
-                                    "session_id": session_id, 
-                                    "active": True,
-                                    "speech": COMMENTARY.get(stage, "The Symposium is in session..."),
-                                    "output": output_text
-                                }, f)
-                        except Exception as e:
-                            logger.error("Failed to update .athenae_state.json: %s", e)
-                    if "messages" in node_output and node_output["messages"]:
-                        event["content"] = _serialize_message(node_output["messages"][-1])
-                    if "is_approved" in node_output:
-                        event["is_approved"] = node_output["is_approved"]
-                    if "qa_attempts" in node_output:
-                        event["qa_attempts"] = node_output["qa_attempts"]
+                            # Update .athenae_state.json for Live view
+                            try:
+                                last_msg = node_output.get("messages", [])[-1] if node_output.get("messages") else None
+                                output_text = ""
+                                if last_msg:
+                                    content = last_msg.content
+                                    if isinstance(content, str):
+                                        output_text = content
+                                    elif isinstance(content, list):
+                                        output_text = "\n".join(p.get("text", "") for p in content if isinstance(p, dict) and p.get("text"))
+                                    else:
+                                        output_text = str(content)
 
-                    yield f"data: {json.dumps(event)}\n\n"
+                                state_file = os.path.join(os.path.dirname(__file__), ".athenae_state.json")
+                                with open(state_file, "w") as f:
+                                    json.dump({
+                                        "stage": stage, 
+                                        "session_id": session_id, 
+                                        "active": True,
+                                        "speech": COMMENTARY.get(stage, "The Symposium is in session..."),
+                                        "output": output_text,
+                                        "duration": node_output.get("stage_durations", {}).get(stage, 0),
+                                        "token_usage": node_output.get("token_usage", {"input": 0, "output": 0})
+                                    }, f)
+                            except Exception as e:
+                                logger.error("Failed to update .athenae_state.json: %s", e)
+                        if "messages" in node_output and node_output["messages"]:
+                            event["content"] = _serialize_message(node_output["messages"][-1])
+                        if "is_approved" in node_output:
+                            event["is_approved"] = node_output["is_approved"]
+                        if "qa_attempts" in node_output:
+                            event["qa_attempts"] = node_output["qa_attempts"]
+                        if "stage_durations" in node_output:
+                            event["duration"] = node_output["stage_durations"].get(stage, 0)
+                        if "token_usage" in node_output:
+                            event["token_usage"] = node_output["token_usage"]
+
+                        yield f"data: {json.dumps(event)}\n\n"
+
+                # Check if we hit an interrupt
+                snapshot = await app_graph.aget_state(config)
+                if not snapshot.next:
+                    break # Finished
+                
+                if "Human_Gate" in snapshot.next:
+                    if request.interactive:
+                        yield f"data: {json.dumps({'event': 'waiting_for_feedback', 'session_id': session_id})}\n\n"
+                        return # Stream ends, waiting for /resume
+                    else:
+                        # Auto-resume
+                        current_input = None
+                else:
+                    break
 
             yield f"data: {json.dumps({'event': 'complete', 'session_id': session_id})}\n\n"
+            _notify("Athenae", f"Symposium complete: {session_id}")
 
         except Exception as e:
             logger.exception("Pipeline error in session %s", session_id)
+            _notify("Athenae Error", f"Session {session_id} failed: {type(e).__name__}")
             yield f"data: {json.dumps({'event': 'error', 'session_id': session_id, 'error_type': type(e).__name__, 'detail': str(e)})}\n\n"
 
         finally:
-            # Clear state for Live view
+            # Clear active status for Live view but keep last counts
             try:
                 state_file = os.path.join(os.path.dirname(__file__), ".athenae_state.json")
+                existing = {}
+                if os.path.exists(state_file):
+                    with open(state_file, "r") as f:
+                        existing = json.load(f)
+                
+                existing["active"] = False
+                if "token_usage" not in existing:
+                    existing["token_usage"] = {"input": 0, "output": 0}
+                
                 with open(state_file, "w") as f:
-                    json.dump({"active": False}, f)
+                    json.dump(existing, f)
             except:
                 pass
 
@@ -214,6 +276,86 @@ async def stream_build(request: SymposiumRequest):
             "X-Session-ID":     session_id,
         }
     )
+
+
+@app.post("/symposium/resume")
+async def resume_symposium(request: ResumeRequest):
+    """
+    Resumes a symposium that was waiting at an interrupt.
+    Optionally injects feedback from the user.
+    """
+    config = {"configurable": {"thread_id": request.session_id}}
+    snapshot = await app_graph.aget_state(config)
+    if not snapshot.next:
+        raise HTTPException(status_code=400, detail="Session is not waiting for resume.")
+
+    if request.feedback:
+        current_values = snapshot.values
+        messages = list(current_values.get("messages", []))
+        messages.append(HumanMessage(content=f"USER FEEDBACK: {request.feedback}"))
+        await app_graph.aupdate_state(config, {"messages": messages})
+
+    # Pull interactive mode from current state
+    is_interactive = snapshot.values.get("interactive", False)
+    
+    async def resume_stream():
+        config = {"recursion_limit": 50, "configurable": {"thread_id": request.session_id}}
+        current_input = None
+        session_id = request.session_id
+        
+        try:
+            while True:
+                async for chunk in app_graph.astream(
+                    current_input,
+                    config=config
+                ):
+                    for node_name, node_output in chunk.items():
+                        if node_name == "Human_Gate": continue
+                        if node_name == "Codex_Commit":
+                            written = node_output.get("output_files", [])
+                            if written:
+                                yield f"data: {json.dumps({'event': 'files_written', 'session_id': session_id, 'files': written})}\n\n"
+                            continue
+
+                        event: dict = {
+                            "event":      "stage_update",
+                            "node":       node_name,
+                            "session_id": session_id,
+                        }
+                        if "current_stage" in node_output:
+                            stage_raw = node_output["current_stage"]
+                            stage = stage_raw.split('.')[-1] if '.' in stage_raw else stage_raw
+                            event["stage"] = stage_raw
+                        if "messages" in node_output and node_output["messages"]:
+                            event["content"] = _serialize_message(node_output["messages"][-1])
+                        if "is_approved" in node_output:
+                            event["is_approved"] = node_output["is_approved"]
+                        if "qa_attempts" in node_output:
+                            event["qa_attempts"] = node_output["qa_attempts"]
+                        if "stage_durations" in node_output:
+                            event["duration"] = node_output["stage_durations"].get(stage, 0)
+                        if "token_usage" in node_output:
+                            event["token_usage"] = node_output["token_usage"]
+                        yield f"data: {json.dumps(event)}\n\n"
+
+                snapshot = await app_graph.aget_state(config)
+                if not snapshot.next: break
+                
+                if "Human_Gate" in snapshot.next:
+                    if is_interactive:
+                        yield f"data: {json.dumps({'event': 'waiting_for_feedback', 'session_id': session_id})}\n\n"
+                        return
+                    else:
+                        current_input = None
+                else:
+                    break
+            yield f"data: {json.dumps({'event': 'complete', 'session_id': session_id})}\n\n"
+            _notify("Athenae", f"Symposium complete: {session_id}")
+        except Exception as e:
+            logger.exception("Pipeline error in session %s", session_id)
+            yield f"data: {json.dumps({'event': 'error', 'session_id': session_id, 'error_type': type(e).__name__, 'detail': str(e)})}\n\n"
+
+    return StreamingResponse(resume_stream(), media_type="text/event-stream")
 
 
 @app.get("/symposium/sessions")
