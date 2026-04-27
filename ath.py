@@ -10,10 +10,12 @@ def print_help():
     print("Athenae CLI Wrapper")
     print("Usage: ath [command]")
     print("\nCommands:")
-    print("  list     List recent Athenae sessions")
-    print("  setup    Run the easy setup script")
-    print("  gui      (Coming Soon) Launch the Athenae dashboard")
-    print("  help     Show this message")
+    print("  list                       List recent Athenae sessions")
+    print("  build \"task\"               Run build on a specific task")
+    print("  build --spec <path>        Run build on a task description from a file")
+    print("  setup                      Run the easy setup script")
+    print("  gui                        (Coming Soon) Launch the Athenae dashboard")
+    print("  help                       Show this message")
 
 def list_sessions():
     try:
@@ -82,8 +84,21 @@ def main():
     elif cmd == "build":
         if len(sys.argv) < 3:
             print("Usage: ath build \"your task description\"")
+            print("       ath build --spec path/to/spec.md")
         else:
-            build_task(sys.argv[2])
+            if sys.argv[2] in ("--spec", "-s"):
+                if len(sys.argv) < 4:
+                    print("Error: --spec requires a file path.")
+                    return
+                spec_path = os.path.expanduser(os.path.abspath(sys.argv[3]))
+                if not os.path.isfile(spec_path):
+                    print(f"Spec file not found: {spec_path}")
+                    return
+                with open(spec_path, "r") as f:
+                    task_desc = f.read().strip()
+            else:
+                task_desc = sys.argv[2]
+            build_task(task_desc)
     elif cmd == "help":
         print_help()
     elif cmd == "gui":

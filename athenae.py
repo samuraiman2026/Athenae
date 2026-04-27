@@ -413,6 +413,7 @@ def _parse_args():
         epilog="""examples:
   python athenae.py
   python athenae.py "add dark mode"
+  python athenae.py --spec product_idea.md
   python athenae.py "add dark mode" --dir ./my-app
   python athenae.py "fix the auth bug" --file ./src/auth.py
   python athenae.py "add tests" --dir ./src --context "use pytest"
@@ -421,6 +422,7 @@ def _parse_args():
     p.add_argument("task",      nargs="?", default=None,  help="What to do")
     p.add_argument("--dir",  "-d", metavar="PATH", default=None, help="Existing codebase directory")
     p.add_argument("--file", "-f", metavar="PATH", default=None, help="Existing code file")
+    p.add_argument("--spec", "-s", metavar="PATH", default=None, help="Path to a file containing the task description")
     p.add_argument("--context", "-c", metavar="TEXT", default="", help="Extra instructions")
     p.add_argument("--pivot",   "-p", metavar="MSG",        default="",   help="Pivot message")
     p.add_argument("--resume",   "-r", metavar="SESSION_ID", default=None, help="Resume a previous session, replaying its context and starting fresh from Build")
@@ -478,6 +480,15 @@ def main():
 
     # ── gather task ──
     task = args.task
+    if args.spec:
+        spec_path = os.path.expanduser(os.path.abspath(args.spec))
+        if not os.path.isfile(spec_path):
+            print(f"\n  Spec file not found: {spec_path}\n")
+            sys.exit(1)
+        with open(spec_path, "r", errors="replace") as f:
+            task = f.read().strip()
+        print(f"  Loaded task from spec: {args.spec}")
+
     if not task:
         print("  What do you want to do?")
         task = input("  > ").strip()
