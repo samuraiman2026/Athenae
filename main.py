@@ -6,8 +6,9 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from typing import Optional
 from graph import app_graph
-from state import Stage
+from state import Stage, COMMENTARY
 from codex_handler import CodexHandler
+import os
 from langchain_core.messages import HumanMessage, BaseMessage
 from dotenv import load_dotenv
 
@@ -125,7 +126,34 @@ async def stream_build(request: SymposiumRequest):
                         "session_id": session_id,
                     }
                     if "current_stage" in node_output:
-                        event["stage"] = node_output["current_stage"]
+                        stage_raw = node_output["current_stage"]
+                        stage = stage_raw.split('.')[-1].capitalize() if '.' in stage_raw else stage_raw.capitalize()
+                        event["stage"] = stage_raw
+
+                        # Update .athenae_state.json for Live view
+                        try:
+                            last_msg = node_output.get("messages", [])[-1] if node_output.get("messages") else None
+                            output_text = ""
+                            if last_msg:
+                                content = last_msg.content
+                                if isinstance(content, str):
+                                    output_text = content
+                                elif isinstance(content, list):
+                                    output_text = "\n".join(p.get("text", "") for p in content if isinstance(p, dict) and p.get("text"))
+                                else:
+                                    output_text = str(content)
+
+                            state_file = os.path.join(os.path.dirname(__file__), ".athenae_state.json")
+                            with open(state_file, "w") as f:
+                                json.dump({
+                                    "stage": stage, 
+                                    "session_id": session_id, 
+                                    "active": True,
+                                    "speech": COMMENTARY.get(stage, "The Symposium is in session..."),
+                                    "output": output_text
+                                }, f)
+                        except Exception as e:
+                            logger.error("Failed to update .athenae_state.json: %s", e)
                     if "messages" in node_output and node_output["messages"]:
                         event["content"] = _serialize_message(node_output["messages"][-1])
                     if "is_approved" in node_output:
@@ -142,6 +170,14 @@ async def stream_build(request: SymposiumRequest):
             yield f"data: {json.dumps({'event': 'error', 'session_id': session_id, 'error_type': type(e).__name__, 'detail': str(e)})}\n\n"
 
         finally:
+            # Clear state for Live view
+            try:
+                state_file = os.path.join(os.path.dirname(__file__), ".athenae_state.json")
+                with open(state_file, "w") as f:
+                    json.dump({"active": False}, f)
+            except:
+                pass
+
             try:
                 codex.complete_session()
             except Exception as e:

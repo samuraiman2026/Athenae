@@ -20,7 +20,7 @@ To see the philosophers appear on your screen while they work, run:
 ```bash
 python3 athenae_live.py &
 ```
-*(You can keep this running in the background. It will only show up when an agent is actually working.)*
+*(You can keep this running in the background. It will only show up when an agent is actually working. You'll see their real-time output stream directly under their portraits!)*
 
 ---
 
@@ -29,7 +29,7 @@ python3 athenae_live.py &
 Once you're set up, you can talk to your AI agents (Gemini, Claude, or Antigravity) and give them "Athenae" commands.
 
 ### Inside Gemini or Claude:
-*   **"Athenae, build [my idea]"**: Starts the full pipeline. You'll see the philosophers cycle through their roles.
+*   **"Athenae, build [my idea]"**: Starts the full pipeline. You'll see the philosophers cycle through their roles in the **Symposium**.
 *   **"Athenae, list"**: Shows you all your previous coding sessions and their status.
 *   **"Athenae, apply [id]"**: Once you're happy with what the agents built, this command moves the code into your actual project folder.
 

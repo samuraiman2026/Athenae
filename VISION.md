@@ -6,13 +6,15 @@
 
 ## 1. What Athenae Is
 
-Athenae is a multi-agent SDLC orchestration system built for **vibe coders** — people who move fast, trust AI, and want to describe a task in plain English and watch it get built. The system runs a "Symposium" of five AI agents through a structured pipeline (Research → Scope → Plan → Build → QA → Retro), with cryptographic state tracking and the ability to pivot or roll back at any point.
+Athenae is a multi-agent SDLC orchestration system built for **vibe coders** — people who move fast, trust AI, and want to describe a task in plain English and watch it get built. The system runs a "**Symposium**" of five AI agents through a structured pipeline (Research → Scope → Plan → Build → QA → Retro), with cryptographic state tracking and the ability to pivot or roll back at any point.
 
 **The core UX promise:** Type a task. Watch the agents think. Interrupt when needed. Ship.
 
 ---
 
 ## 2. The Agent Symposium
+
+The Symposium is the heart of Athenae. When you start a task, you're not just talking to a chatbot; you're convening a council of experts.
 
 | Agent | Greek Identity | Mentor | Role |
 |---|---|---|---|
@@ -28,10 +30,10 @@ Athenae is a multi-agent SDLC orchestration system built for **vibe coders** —
 
 ```
 FastAPI ──► LangGraph State Machine ──► Agent Nodes ──► Codex (JSONL)
-              │
-              ├── Research (Aristotle)
-              ├── Scope    (Euclid)
-              ├── Plan     (Plato)
+              │                                           │
+              ├── Research (Aristotle)                    └──► .athenae_state.json
+              ├── Scope    (Euclid)                              │
+              ├── Plan     (Plato)                               └──► Athenae Live (GUI)
               ├── Build    (Archimedes)
               ├── QA       (Diogenes) ──[fail]──► Build (retry, max 3x)
               ├── Retro    (Plato)
@@ -41,6 +43,8 @@ FastAPI ──► LangGraph State Machine ──► Agent Nodes ──► Codex 
 **State (`AthenaeState`)**: Single source of truth. Pydantic model carrying messages, stage, QA flags, session ID, and hashed log chain.
 
 **Codex**: Append-only JSONL per session. SHA256-hashed entries. Every state transition is committed before the next stage runs. Enables time-travel rollback.
+
+**Live Broadcast**: Every stage update is mirrored to `.athenae_state.json`, including the **Real-time Output stream** from the active agent, which powers the `athenae_live.py` visualization.
 
 ---
 
@@ -62,6 +66,8 @@ These were all broken in the original scaffold:
 
 7. **`memory.py` was dead code** — `LocalMemory` class was never imported or called. Removed.
 
+8. **Live Visualization Sync** — Originally, the live GUI was disconnected from the real pipeline output. Fixed by broadcasting state + agent snippets to `.athenae_state.json`.
+
 ---
 
 ## 5. Phase Roadmap
@@ -76,6 +82,7 @@ These were all broken in the original scaffold:
 - [x] Add QA retry limit (`qa_attempts`, `MAX_QA_ATTEMPTS = 3`)
 - [x] Add `session_id` to state + codex (per-session JSONL files)
 - [x] Remove dead code (`memory.py`, `rollback_index`, `Next_Stage`)
+- [x] **New**: Real-time agent output streaming to Live GUI
 
 **MVP features:**
 - [x] Codex stores full agent output per stage (not just flags)
@@ -86,6 +93,7 @@ These were all broken in the original scaffold:
 - [x] `GET /symposium/sessions` — lists all past sessions, newest first
 - [x] Session metadata (task, started\_at, completed, stage\_count) stored per session
 - [x] Single entry point `athenae.py`: auto-installs deps, prompts for API key, starts server
+- [x] **Athenae Live**: Tkinter-based live visualization with real-time philosopher commentary and code snippets.
 
 **API surface:**
 ```

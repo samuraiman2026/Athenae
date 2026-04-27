@@ -26,7 +26,7 @@ from uuid import uuid4
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from dotenv import load_dotenv
-load_dotenv()
+load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
 
 import mcp.types as types
 from mcp.server import Server
@@ -100,7 +100,7 @@ async def _run_pipeline(
     resume_hashed_logs: list = None,
 ) -> dict:
     from graph import app_graph
-    from state import Stage
+    from state import Stage, COMMENTARY
     from codex_handler import CodexHandler
     from langchain_core.messages import HumanMessage
 
@@ -125,17 +125,42 @@ async def _run_pipeline(
 
     stages_done, output_files = [], []
 
+    print(f"Debug: Initializing pipeline for session {session_id}...")
     async for chunk in app_graph.astream(initial_state, config={"recursion_limit": 50}):
         for node_name, node_output in chunk.items():
             if "current_stage" in node_output:
-                stage = str(node_output["current_stage"])
-                stages_done.append(stage)
+                # Clean the stage name (e.g. Stage.RESEARCH -> RESEARCH)
+                stage_raw = str(node_output["current_stage"])
+                stage = stage_raw.split('.')[-1].capitalize() if '.' in stage_raw else stage_raw.capitalize()
+                
+                print(f"Debug: Entering stage {stage}...")
+                stages_done.append(stage_raw)
                 # --- BROADCAST STAGE ---
                 try:
                     state_file = os.path.join(os.path.dirname(__file__), ".athenae_state.json")
+                    
+                    # Extract last message content for "real output"
+                    msgs = node_output.get("messages", [])
+                    output_text = ""
+                    if msgs:
+                        last_msg = msgs[-1]
+                        content = getattr(last_msg, "content", "")
+                        if isinstance(content, str):
+                            output_text = content
+                        elif isinstance(content, list):
+                            output_text = "\n".join(p.get("text", "") for p in content if isinstance(p, dict) and p.get("text"))
+                        else:
+                            output_text = str(content)
+
                     with open(state_file, "w") as f:
                         import json
-                        json.dump({"stage": stage, "session_id": session_id, "active": True}, f)
+                        json.dump({
+                            "stage": stage, 
+                            "session_id": session_id, 
+                            "active": True,
+                            "speech": COMMENTARY.get(stage, "The Symposium is in session..."),
+                            "output": output_text
+                        }, f)
                 except:
                     pass
                 # -----------------------
@@ -174,7 +199,8 @@ def _format_result(r: dict) -> str:
     ]
     if r["output_files"]:
         lines.append(f"\nFiles written to {r['output_dir']}/:")
-        for f in r["output_files"]:
+        # Show unique files only
+        for f in sorted(list(set(r["output_files"]))):
             lines.append(f"  • {f}")
     else:
         lines.append("\nNo named code blocks found in Build output.")

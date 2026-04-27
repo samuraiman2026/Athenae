@@ -38,6 +38,7 @@ def build_task(task_desc):
     from mcp_server import _run_pipeline, _format_result
     try:
         print(f"Starting build task: {task_desc}")
+        print("Summoning the Philosophers... (this may take a minute)")
         result = asyncio.run(_run_pipeline(
             task=task_desc,
             dir=os.getcwd(),

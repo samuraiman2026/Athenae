@@ -30,3 +30,13 @@ class AthenaeState(BaseModel):
     start_stage: Optional[str] = Field(default=None)
     output_dir: Optional[str] = Field(default=None)
     output_files: List[str] = Field(default_factory=list)
+
+COMMENTARY = {
+    "Complexity": "Aristotle: I am categorizing the essence of this task to determine its logical weight.",
+    "Research":   "Thales: I am searching the depths of the existing code to find its origin.",
+    "Scope":      "Parmenides: I am defining the absolute limits of what must be changed.",
+    "Plan":       "Plato: I am drafting the Ideal Form for your software architecture.",
+    "Build":      "Archimedes: Give me a place to stand, and I shall build your code!",
+    "QA":         "Socrates: I am examining the results to see if they hold up to the truth.",
+    "Retro":      "Epicurus: I am evaluating the final outcome to ensure it brings satisfaction.",
+}
