@@ -83,6 +83,9 @@ class AthenaeLive:
         # Fade state
         self._fade_job = None
 
+        # Finish-close job (cancelled if a new session starts within 5s)
+        self._finish_job = None
+
         # Cursor state
         self._cursor_job     = None
         self._cursor_visible = False
@@ -574,15 +577,49 @@ class AthenaeLive:
                         self.last_duration = duration
                 else:
                     if self.last_stage:
-                        self.hide()
+                        self._show_finished()
             except Exception:
                 pass
 
         self.root.after(500, self.update_loop)
 
+    # ── Finish screen ─────────────────────────────────────────────────────────
+
+    def _show_finished(self):
+        """Replace active output with 'Task finished', then auto-close after 5 s."""
+        self.last_stage = None  # prevent update_loop from re-triggering
+
+        if self._stream_job:
+            self.root.after_cancel(self._stream_job)
+            self._stream_job = None
+        self._cancel_cursor()
+
+        self.pulse_label.config(text="● COMPLETE", fg=COLORS["accent_gold"])
+        self.speaker_label.config(text="✓  SYMPOSIUM COMPLETE", fg=COLORS["accent_gold"])
+
+        self.output_text.tag_configure("finished", foreground=COLORS["accent_gold"])
+        self.output_text.config(state="normal")
+        self.output_text.delete("1.0", tk.END)
+        self.output_text.insert(tk.END, "Task finished.\n\nClosing in 5 seconds…", "finished")
+        self.output_text.config(state="disabled")
+
+        for stage in STAGES:
+            self._stage_labels[stage].config(
+                fg=COLORS["accent_dim"],
+                bg=COLORS["bg_dark"],
+                font=("Helvetica Neue", 8),
+            )
+
+        self._finish_job = self.root.after(5000, self.hide)
+
     # ── Orchestrator display ──────────────────────────────────────────────────
 
     def show_orchestrator(self, stage, speech, output="", duration=0):
+        # Cancel any pending finish-close if a new session starts within the 5 s window
+        if self._finish_job:
+            self.root.after_cancel(self._finish_job)
+            self._finish_job = None
+
         # Archive the outgoing philosopher's work to the symposium log
         if self.last_stage and self.last_output:
             self._add_log_card(self.last_stage, self.last_output, self.last_duration)

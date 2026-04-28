@@ -390,15 +390,7 @@ class SymposiumFactory:
 
     def get_diogenes(self):
         """QA Gatekeeper — the Cynic, beholden to no one. Now with tools!"""
-        prompt = (
-            "You are DIOGENES, the QA Gatekeeper of Athenae. You are a Cynic — you owe allegiance "
-            "to truth alone. Your only job: find what is wrong. "
-            "Examine the build output for bugs, missing edge cases, security issues, and logical errors. "
-            "The generated code is located in the directory: output/{session_id}/. "
-            "You MUST use your BASH tool (e.g., `bash cat output/{session_id}/file.py`) to inspect the code. "
-            "When you are certain of your verdict, call the QAAssessment tool with your final approval and critique. "
-            "Be specific — name the exact line or function if possible."
-        )
+        MAX_BASH_CALLS = 5
 
         def node(state: AthenaeState):
             if _is_resume_passthrough(state, Stage.QA):
@@ -410,7 +402,23 @@ class SymposiumFactory:
                     "messages":      [HumanMessage(content=state.stage_results.get("QA", ""))],
                 }
 
-            logger.debug("QA stage: attempt %d/%d", state.qa_attempts + 1, MAX_QA_ATTEMPTS)
+            # Count bash iterations already executed to detect infinite-tool-loop
+            from langchain_core.messages import ToolMessage
+            bash_iters = sum(1 for m in state.messages if isinstance(m, ToolMessage))
+            force_verdict = bash_iters >= MAX_BASH_CALLS
+
+            logger.debug("QA stage: attempt %d/%d, bash_iters=%d", state.qa_attempts + 1, MAX_QA_ATTEMPTS, bash_iters)
+
+            prompt = (
+                "You are DIOGENES, the QA Gatekeeper of Athenae. You are a Cynic — you owe allegiance "
+                "to truth alone. Your only job: find what is wrong. "
+                "Examine the build output for bugs, missing edge cases, security issues, and logical errors. "
+                f"The generated code is located in the directory: output/{state.session_id}/. "
+                f"You MUST use your BASH tool (e.g., `bash cat output/{state.session_id}/file.py`) to inspect the code. "
+                "When you are certain of your verdict, call the QAAssessment tool with your final approval and critique. "
+                "Be specific — name the exact line or function if possible."
+            )
+
             handoff  = _build_handoff(state)
             trimmed  = _trim_context(state.messages)
             messages = [SystemMessage(content=prompt)]
@@ -419,21 +427,28 @@ class SymposiumFactory:
 
             history_parts = []
             for m in trimmed:
-                role = "USER" if isinstance(m, HumanMessage) else "PREVIOUS AGENT"
-                # If it's a ToolMessage, we should include it differently
                 role = m.__class__.__name__.replace("Message", "").upper()
-                history_parts.append(f"--- {role} ---\n{_get_message_text(m)}")
+                text = _get_message_text(m)
+                # Include tool_calls info for AI messages so the LLM sees what was called
+                if isinstance(m, AIMessage) and hasattr(m, "tool_calls") and m.tool_calls:
+                    calls_summary = "; ".join(f"{tc['name']}({tc['args']})" for tc in m.tool_calls)
+                    text = f"[called: {calls_summary}]\n{text}".strip()
+                history_parts.append(f"--- {role} ---\n{text}")
 
             messages.append(HumanMessage(content="\n\n".join(history_parts)))
 
+            if force_verdict:
+                logger.warning("QA bash iteration limit (%d) reached — forcing QAAssessment verdict", MAX_BASH_CALLS)
+                messages.append(SystemMessage(content=
+                    f"You have already run {bash_iters} bash commands. "
+                    "STOP running bash. You MUST call QAAssessment right now with your final is_approved verdict and critique list."
+                ))
+
             try:
-                # We use the model with tools here
                 response, usage = _invoke_with_retry(self.qa_llm_with_tools, messages, label="QA")
                 new_usage = _update_token_usage(state, usage)
-                
-                # Check for tool calls
+
                 if response.tool_calls:
-                    # If there's a QAAssessment call, we treat it as the final verdict
                     for tc in response.tool_calls:
                         if tc["name"] == "QAAssessment":
                             args = tc["args"]
@@ -449,17 +464,28 @@ class SymposiumFactory:
                                 "messages":      [AIMessage(content=summary)],
                                 "token_usage":   new_usage
                             }
-                    
-                    # If no QAAssessment but other tool calls (bash), we return them to the graph.
-                    # current_stage must be set so route_back_from_tools returns to QA, not Codex_Commit.
+
+                    # Only bash tool calls. If force_verdict is active, the LLM ignored the stop
+                    # instruction — break the loop by emitting a forced BLOCKED verdict.
+                    if force_verdict:
+                        logger.warning("QA force_verdict active but LLM still calling bash — forcing BLOCKED verdict")
+                        return {
+                            "current_stage": Stage.QA,
+                            "is_approved":   False,
+                            "qa_attempts":   state.qa_attempts + 1,
+                            "messages":      [AIMessage(content="DIOGENES VERDICT: BLOCKED\n\n• QA bash limit reached without a definitive assessment.")],
+                            "token_usage":   new_usage
+                        }
+
+                    # Normal bash calls — return to graph so ToolNode can execute them.
+                    # current_stage must be set so route_back_from_tools returns here.
                     return {
                         "current_stage": Stage.QA,
                         "messages":      [response],
                         "token_usage":   new_usage
                     }
 
-                # If no tool calls, Diogenes hallucinated or forgot to use the tool.
-                # Increment qa_attempts so MAX_QA_ATTEMPTS guard can fire if this keeps happening.
+                # No tool calls at all — Diogenes forgot to use a tool.
                 logger.warning("QA agent returned no tool calls. Retrying with explicit prompt.")
                 return {
                     "current_stage": Stage.QA,

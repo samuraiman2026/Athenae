@@ -155,6 +155,8 @@ The live view polls `.athenae_state.json` every 500ms. State fields:
 
 **Visual effects:** drifting starfield (140 dots, 50ms loop), CRT scanlines every 4px with `stipple="gray25"`, corner vignette, glitch flash on stage transition (6-step green flicker), blinking `█` cursor after stream completes.
 
+**Completion screen:** When `active` flips to `false` in the state file, the live view shows a gold "Task finished. Closing in 5 seconds…" screen before auto-closing (`_show_finished()`). If a new session starts within that 5-second window the pending close is cancelled.
+
 **Auto-start:** `main.py` and `mcp_server.py` both call `_ensure_live_view()` which launches `athenae_live.py` as a detached subprocess if not already running.
 
 ---
@@ -191,3 +193,5 @@ The live view polls `.athenae_state.json` every 500ms. State fields:
 | QA bash-tool path (`bash` calls but no `QAAssessment`) returned without `current_stage: Stage.QA` — `route_back_from_tools` saw `Stage.BUILD`, routed to `Codex_Commit`, committed a duplicate BUILD entry, and looped forever | `agents.py` | Added `"current_stage": Stage.QA` to that return dict |
 | QA no-tool-calls path (hallucinated verdict) returned without `current_stage` or `qa_attempts` increment — `MAX_QA_ATTEMPTS` guard never fired, Build↔QA loop was infinite | `agents.py` | Added `"current_stage": Stage.QA` and `"qa_attempts": state.qa_attempts + 1` |
 | `stage` variable used in `stage_durations.get(stage, 0)` but only assigned inside `if "current_stage" in node_output:` — `NameError` on any node emitting `stage_durations` without `current_stage` crashed the SSE generator | `main.py` (`event_stream` and `resume_stream`) | Initialize `stage = node_name` before the block as a safe fallback |
+| Diogenes bash-tool loop was infinite when `force_verdict` fired but LLM ignored the stop instruction — the node kept returning bash `tool_calls`, `route_with_tools` sent them to `Tools`, and `route_back_from_tools` returned to QA indefinitely | `agents.py` | When `force_verdict=True` and no `QAAssessment` is found in `response.tool_calls`, emit a forced BLOCKED verdict immediately instead of routing back to `Tools` |
+| Live view showed a black screen on task completion — `active=false` triggered `hide()` immediately, withdrawing the window with no feedback | `athenae_live.py` | Replace `hide()` call with `_show_finished()`: display "Task finished. Closing in 5 seconds…" in gold for 5 s, then auto-close; cancel the pending close if a new session starts within that window |
